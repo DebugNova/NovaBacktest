@@ -19,6 +19,7 @@ Prices are ticks, sizes are lots (smallest size step), times are UTC millisecond
 - `flow/collector.js`: one per market. Trades and book over WebSocket, repair of gaps by trade ID over REST, book rules in `calc/book.js`. Records also when no page is open.
 - `flow/tradelog.js`, `calc/format.js`: one file per market and day, 16 bytes per trade. A torn last row is cut off at the next start. `mergeDay()` adds missing older trades.
 - `flow/booklog.js`, `calc/bookformat.js`: a full picture every minute, changes every 5 seconds, squeezed.
+- Windows refuses to swap a file while it is being read. Whatever replaces a day must go through `patient()` in `tradelog.js`, which tries again.
 - `flow/history.js`: public files of the exchange, checked with their checksum, can be paused and resumed.
 - Folder: `%LOCALAPPDATA%\BacktestReplay\flow`, or `BT_FLOWDATA`. With `BT_USERDATA` set there is no internet and a throwaway folder, unless `BT_FLOW_EXCHANGE` names a pretend exchange (`tools/flow/fake-exchange.mjs`).
 - `calc/digest.js`: the short form of a day (volume per price for each half hour, minute candles), for profiles over many days.
@@ -32,6 +33,7 @@ Prices are ticks, sizes are lots (smallest size step), times are UTC millisecond
 - Silence is normal. `Collector.pulse()` asks the exchange before it calls a quiet line lost, `greet()` asks for the newest trade after every connection, `firstOf()` looks for the first trade of the day hour by hour, and `Feed.quiet()` lets the clock go on without trades.
 - `closedDay()`: weekends and New York holidays are no "yesterday" for profiles, bias, volatility and the filter for big trades, and no day for setups and backtest. For metals and currencies only 1 January and 25 December. Short days are not known. The switch "Also on weekends" is for crypto only.
 - Always give calculations the market (`symbol`, `kind`), or they take it for crypto.
+- Fees differ: `feesOf()` for the calculations, `feeKey()` for the settings (`taker`, `maker` for crypto, `taker2`, `maker2` for the others).
 - `tools/flow/fake-thin.mjs`: the same markets, invented, for the pretend exchange. `test/flow/markets.test.js` uses them.
 
 ## From the server to the screen

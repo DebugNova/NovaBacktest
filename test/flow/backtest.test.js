@@ -62,3 +62,6 @@ test('search: variants, sensible steps and the neighbours of a value', () => {
   assert.equal(grid([{ k: 'a', values: [1, 2, 3] }, { k: 'b', values: [1, 2] }]).length, 6); assert.deepEqual(around(META.F01.rr, 1.5), [1, 1.25, 1.5, 1.75, 2]); assert.deepEqual(around(META.F02.count, 2), [1, 2, 3, 4]); assert.deepEqual(around(META.F01.second, false), [false, true]);
   const axes = [{ k: 'rr', values: [1, 2, 3] }], L = [{ v: { rr: 1 }, r: -0.4, n: 30 }, { v: { rr: 2 }, r: 0.6, n: 30 }, { v: { rr: 3 }, r: -0.2, n: 30 }], q = neighbours(axes, L, 1); assert.equal(q.n, 2); assert.ok(Math.abs(q.r + 0.3) < 1e-9); assert.equal(q.above, 0);
 });
+test('funds, metals and currencies have their own fees', async () => {
+  const { costOf } = await import('../../public/js/flow/calc/backtest.js'), f = m => { const c = costOf(m); return [c.taker, c.maker, c.slip]; }; assert.deepEqual(f({ symbol: 'BTCUSDT' }), [0.0005, 0.0002, 5]); assert.deepEqual(f({ symbol: 'QQQUSDT' }), [0.0004, 0, 5]); assert.deepEqual(f({ symbol: 'EURUSDUSDC' }), [0.0004, 0, 5]); assert.deepEqual(f({ symbol: 'TSLAUSDT', kind: 'stock' }), [0.0004, 0, 5]);
+});

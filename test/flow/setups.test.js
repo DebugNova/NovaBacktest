@@ -79,4 +79,9 @@ test('what became of a signal: the stop counts first, exits follow the rules', (
   const a = play(DAYS.F04.long, { only: ['F04'], bias: 'long' }); assert.ok(a.of('manage').some(e => e.do === 'breakeven' && e.rule === 'R7')); assert.equal(a.after[0].plain, a.sig[0].rr > 3 ? a.after[0].plain : a.after[0].r);
   const l = DAYS.F01.long.filter(x => x[0] < at(10, 16)).concat(walk([[at(10, 16), 100300], [at(10, 25), 100000], [at(12), 100000]])), b = play(l, { only: ['F01'], bias: 'long' }); if (b.sig.length) { assert.equal(b.after[0].r, -1); assert.equal(b.after[0].why, 'Stop'); }
 });
+test('F05 is never too thin and F08 never too large, and both limits can be switched off', () => {
+  const zone = (code, set) => { const r = play(DAYS[code].long, { only: [code], bias: 'long', set: { [code]: set } }), g = r.sig.find(s => s.side > 0) || r.A.view().list.find(m => m.side > 0), z = g.zone; return { h: z.hi - z.lo + 1, R: r.A.ctx.R, z, peak: r.A.legs.find(l => l.side > 0)?.zone?.peak }; };
+  const a = zone('F05', { thin: 0 }), b = zone('F05', { thin: 0.2 }); assert.ok(a.h < 0.2 * a.R); assert.equal(b.h, Math.round(0.2 * b.R)); assert.ok(b.z.lo <= a.z.lo && b.z.hi >= a.z.hi);
+  const c = zone('F08', { most: 0 }), d = zone('F08', { most: 0.1 }); assert.ok(d.h <= Math.max(c.h, 1)); assert.ok(d.z.lo >= c.z.lo && d.z.hi <= c.z.hi); if (c.h > 0.1 * c.R) assert.ok(d.peak >= d.z.lo && d.peak <= d.z.hi, 'the delta peak stays inside');
+});
 test('F06: a range that slowly drifts is no balance', () => { const drift = DAYS.F06.long.map(([t, p, s, side]) => [t, t < at(10, 30) ? Math.round(p + (t - at(-4)) / (at(10, 30) - at(-4)) * 1000) : p + 1000, s, side]), opt = { only: ['F06'], bias: 'long' }; assert.ok(play(DAYS.F06.long, opt).sig.length); const r = play(drift, { ...opt, until: at(10, 30) }); assert.match(r.A.view().list.find(m => m.side > 0).why, /drifts up/); assert.equal(play(drift, opt).sig.length, 0); });

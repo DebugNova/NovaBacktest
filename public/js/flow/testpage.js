@@ -11,7 +11,7 @@ import { report, groups, verdict, grid, around, neighbours, winRange, BY } from 
 import { ivbStats } from './calc/tools.js';
 import { readDigest } from './calc/digest.js';
 import { dayMs, DAY } from './calc/format.js';
-import { crypto, title } from './calc/kinds.js';
+import { crypto, feeKey, title } from './calc/kinds.js';
 import { Run } from './btrun.js';
 import { zone, fmtDate, p2 } from '../time.js';
 
@@ -43,7 +43,7 @@ export class TestPage {
   // The values of the setup in this test: those of the app, changed by what was chosen here.
   values(code = this.B.code) { return { ...structuredClone(this.F.S.setups[code]), ...this.B.vals[code] }; }
   set(code, vals) { const s = structuredClone(this.F.setupSet()); s.on[code] = true; s[code] = { ...s[code], ...vals }; return s; }
-  cost() { const c = this.B.cost; return { taker: c.taker / 100, maker: c.maker / 100, funding: c.funding / 100, slip: c.slip }; }
+  cost() { const c = this.B.cost, m = this.F.about(this.market); return { taker: c[feeKey('taker', m)] / 100, maker: c[feeKey('maker', m)] / 100, funding: c.funding / 100, slip: c.slip }; }
   save() { this.F.save(); }
 
   // ---- frame
@@ -58,7 +58,7 @@ export class TestPage {
       h('p', { class: 'dim fdaysn' }, D.open.length ? `${many(D.open.length, 'day')}, ${nice(D.open[0])} to ${nice(D.open.at(-1))}. ${!crypto(F.about(this.market)) ? 'Weekends and holidays are left out' : F.S.setups.weekends ? 'Weekends count' : 'Weekends are left out'}.` : 'No stored days for this test. Get some on the data page.'), !D.open.length ? h('button', { class: 'chip', onclick: () => F.showData(true) }, 'Get data') : null,
       V && !search ? h('details', { open: !!B.openVals, ontoggle: e => { B.openVals = e.target.open; } }, h('summary', {}, `Settings of ${code}${own ? ', changed for this test' : ''}`), h('div', { class: 'ftset' }, setFields(V, META[code], () => { const now = F.S.setups[code]; B.vals[code] = Object.fromEntries(Object.entries(V).filter(([k, v]) => k in META[code] && !same(v, now[k]))); redo(); }), h('div', { class: 'row' }, h('button', { class: 'chip', disabled: !own, onclick: () => { delete B.vals[code]; redo(); } }, 'Back to the values in use'), h('button', { class: 'chip', disabled: !own, onclick: async () => { if (!await confirmBox('Use these values from now on?', `Live and replay will show ${code} with the values of this test.`, 'Use them')) return; Object.assign(F.S.setups[code], B.vals[code]); delete B.vals[code]; F.pushSetups(); redo(); } }, 'Use them in the app')))) : null,
       search ? this.axes(code) : null,
-      h('details', { open: !!B.openCost, ontoggle: e => { B.openCost = e.target.open; } }, h('summary', {}, 'Costs and risk'), h('div', { class: 'ftset' }, h('div', { class: 'fdrange' }, field('Market order fee, %', n(B.cost, 'taker', { min: 0, max: 5 })), field('Limit order fee, %', n(B.cost, 'maker', { min: 0, max: 5 })), field('Funding every 8 h, %', n(B.cost, 'funding', { min: -5, max: 5 })), field('Slippage, ticks', n(B.cost, 'slip', { min: 0, max: 10000 })), field('Account, $', n(B, 'balance', { min: 1 })), field('Risk per trade, %', n(B, 'risk', { min: 0.01, max: 100 }))), field('Stop for the day after a loss of, %', n(B, 'limit', { min: 0, max: 100 }), '0 turns it off'))),
+      h('details', { open: !!B.openCost, ontoggle: e => { B.openCost = e.target.open; } }, h('summary', {}, 'Costs and risk'), h('div', { class: 'ftset' }, h('div', { class: 'fdrange' }, field('Market order fee, %', n(B.cost, feeKey('taker', this.F.about(this.market)), { min: 0, max: 5 })), field('Limit order fee, %', n(B.cost, feeKey('maker', this.F.about(this.market)), { min: 0, max: 5 })), field('Funding every 8 h, %', n(B.cost, 'funding', { min: -5, max: 5 })), field('Slippage, ticks', n(B.cost, 'slip', { min: 0, max: 10000 })), field('Account, $', n(B, 'balance', { min: 1 })), field('Risk per trade, %', n(B, 'risk', { min: 0.01, max: 100 }))), field('Stop for the day after a loss of, %', n(B, 'limit', { min: 0, max: 100 }), '0 turns it off'))),
       h('div', { class: 'checks' }, toggle('One trade at a time', B.one, v => { B.one = v; this.save(); if (!run) this.after(); }), toggle('Also signals against the bias', B.against, v => { B.against = v; this.save(); if (!run) this.after(); }), toggle('Use my own bias and zones', B.own, v => { B.own = v; redo(); })), B.own ? h('p', { class: 'dim' }, 'Only honest if you set them before the day began. Otherwise the test knows the future.') : null,
       run ? h('button', { class: 'btn danger', onclick: () => F.bt.run.stop() }, 'Stop') : search ? h('button', { class: 'btn primary', disabled: !D.open.length || !this.plan().length, onclick: () => this.search() }, `Try ${many(this.plan().length, 'variant')}`) : h('button', { class: 'btn primary', disabled: !D.open.length, onclick: () => this.start() }, 'Start the test'), search ? null : this.lock(D, run));
   }

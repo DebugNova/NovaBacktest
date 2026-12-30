@@ -23,10 +23,10 @@ The folder `orderflow setup/` holds the rules of the setups, pictures, build pla
 Open:
 
 - [ ] F09 gave no signal in about 100 minutes of recorded BTC and ETH book on a quiet morning. It works only in invented tests. Needs a recorded New York session.
-- [ ] Only 5 signals each for F04 and F06 in 59 days, 10 were asked for. Try ETH.
-- [ ] After the look by eye two rules were corrected: F03 needs price accepted inside before an attempt, F02 does not enter once price has left the zone. The corrected signals were not looked at again.
+- [x] F04 and F06 on ETH, 34 days: 1 and 3 trades. On gold 4 and 2. They stay rare on every market. More days are the only way to more signals, the rules were not loosened for it.
+- [x] The corrected signals of F02 and F03 were looked at again, 8 of each on BTC and ETH, at the second of the signal. All follow the written rules. Convincing by eye: 5 of 8 for both. Weak ones of F02: trigger B can enter far from the zone with a wide stop (20 November), and price can have crossed the zone for hours before (ETH 6 November). Weak ones of F03: a single absorbed bubble is enough, and it buys into the first fast fall after the open (18 and 27 November). Not changed, because no rule of the notes forbids it.
 - [x] F06 also called a slowly trending range a balance. New rule value `drift` (0.4, a start value): first third against last third of the range. The first numbers of F06 below were made before that.
-- [ ] Seen by eye: the zones of F08 are often very large, those of F05 often very thin.
+- [x] Zones of F08 too large, of F05 too thin. Measured on 112 swings of BTC: F05 was nearly always one row, 1.2% of a usual day (examples in the notes about 2 to 3%), F08 26% in the middle and up to 49% (example about 3%). New settings with start values from the examples, fixed before any result was seen: F05 `thin` 0.025, F08 `most` 0.1. Effect on BTC after costs: F08 107 trades at -0.55R before, 45 at -0.52R after. F05 4 at -1.83R before, 8 at -1.22R after. So closer to the notes, but not better.
 - [x] `flow-setups`, "0 signals on the invented day". Cause: after a change of day the page kept the setups of live (or of the day before) until the short forms of the older days were loaded. Their clock is later than the replay, so the test, and the owner, saw a finished but wrong panel. The worker now empties the setups at every restart of the stream. `test/flow/worker.test.js` fails without the fix.
 - [x] `flow-trading`, "reading 'x'". Cause: the test waited for `T >= t`, which live already meets, so on a busy computer it looked for the line before the replay was open. It now waits for the replay itself. The page also forgets the live clock at once when a replay opens.
 - [x] All browser tests in real Chrome, on the owner's computer, 30 December 2026: all 24 suites pass, candle view and order flow. All 179 unit tests pass too. Four faults were found, all in the tests: two files used the same port, a second server that backed out counted as started, the request limit of the pretend exchange stopped the gold test in the afternoon, and the pretend exchange answered "newest trade" with the oldest one (`flow-data`).
@@ -63,8 +63,50 @@ Measured: 23 invented days with 1.2 million trades each took 20 seconds with sev
 
 Open:
 
-- [ ] **First real results** for F01 to F06 and F08 on BTCUSDT and the own share of the opening range. The stored days are only on the owner's computer. Run `node tools/flow/backtest.mjs BTCUSDT` there and paste the table here, also if it is bad.
+- [x] First real results, 30 December 2026, below. The owner's folder held only one day, so the days were downloaded into a throwaway folder. Every run gives the same trades again, one by one.
+
+### First real results: no proven edge
+
+Start values, one trade at a time, nothing against the bias. The locked days were not touched. R after costs is what counts.
+
+BTCUSDT, 34 days from 2026-11-02 to 2026-12-17, 95,410,679 trades read in 25 s. 8 newest days stay locked. Fees 0.05% and 0.02%, slippage 5 ticks, start values.
+
+| Setup | Trades | Win rate | Before costs | After costs | Likely range | Profit factor | Drawdown | Losing streak | A coin does as well |
+|---|---|---|---|---|---|---|---|---|---|
+| F01 IVB, break and retest | 8 | 50% | +0.68R | +0.53R | -0.41R to +1.56R | 2.11 | 3.5R | 3 | 11.2% |
+| F02 IVB with a trigger | 13 | 38% | +0.46R | +0.11R | -0.84R to +1.21R | 1.21 | 6.9R | 5 | 34.4% |
+| F03 Failed auction | 16 | 13% | -0.75R | -1.33R | -1.77R to -0.82R | 0.10 | 21.6R | 12 | 93.2% |
+| F04 Value area retest | 5 | 20% | +0.43R | +0.29R | -0.18R to +1.17R | 3.50 | 0.4R | 3 | 50.4% |
+| F05 Delta zone | 8 | 13% | -0.53R | -1.22R | -2.15R to -0.32R | 0.26 | 9.8R | 5 | 87.3% |
+| F06 Momentum with big trades | 1 | 0% | -0.00R | -0.21R |  | 0.00 | 0.2R | 1 |  |
+| F08 Candle framing | 45 | 36% | +0.07R | -0.52R | -0.93R to -0.11R | 0.51 | 25.5R | 6 | 74.5% |
+
+Opening range: the session closed beyond the broken side on 16 of 32 days, 50.0%, likely between 34% and 66%. The slide for the Nasdaq says 63.5%.
+
+ETHUSDT, 34 days from 2026-11-02 to 2026-12-17, 61,193,505 trades read in 18 s. 8 newest days stay locked. Fees 0.05% and 0.02%, slippage 5 ticks, start values.
+
+| Setup | Trades | Win rate | Before costs | After costs | Likely range | Profit factor | Drawdown | Losing streak | A coin does as well |
+|---|---|---|---|---|---|---|---|---|---|
+| F01 IVB, break and retest | 11 | 45% | +0.08R | -0.07R | -0.75R to +0.68R | 0.95 | 3.2R | 3 | 44.8% |
+| F02 IVB with a trigger | 18 | 28% | -0.23R | -0.55R | -1.15R to +0.23R | 0.51 | 10.9R | 4 | 47.6% |
+| F03 Failed auction | 15 | 20% | -0.56R | -0.88R | -1.31R to -0.39R | 0.19 | 13.7R | 10 | 79.0% |
+| F04 Value area retest | 1 | 0% | 0.00R | -0.12R |  | 0.00 | 0.1R | 1 |  |
+| F05 Delta zone | 7 | 14% | -0.24R | -0.74R | -1.63R to +0.33R | 0.45 | 7.7R | 5 | 87.9% |
+| F06 Momentum with big trades | 3 | 67% | +0.24R | -0.00R |  | 1.07 | 0.6R | 1 |  |
+| F08 Candle framing | 35 | 37% | +0.11R | -0.60R | -1.01R to -0.17R | 0.44 | 21.4R | 6 | 58.9% |
+
+Opening range: the session closed beyond the broken side on 12 of 34 days, 35.3%, likely between 21% and 52%. The slide for the Nasdaq says 63.5%.
+
+What this says, plainly:
+
+- **No setup has shown an edge.** F01, F02 and F04 are above zero on Bitcoin after costs, but with 5 to 13 trades that is no more than chance. On Ethereum F01 and F02 are below zero.
+- **F08 loses on both markets, and not by bad luck.** Before costs it is about zero, the costs of about 0.6R per trade make it a loser. Its stop is often only 0.17% away.
+- F03 loses before costs too. Its target, the other side of the value area, is often 5 to 20 times the risk away, so nearly every trade meets the stop first. The trader in the notes moved his stop into profit instead.
+- The opening range closed beyond the broken side on half of the days (Bitcoin) and on a third (Ethereum), not on 63.5%.
+- About two months of days are far too few. More days are free to download.
+
 - [ ] F09 was only tested on invented books. In the test it starts to read the book 15 minutes before the session, live it reads from the moment the page opens, so walls seen before that can differ.
+- [x] Slippage of 5 ticks is on the strict side: in the recorded books (BTC, ETH, QQQ, SPY, gold, 30 December) the spread is one tick nearly always, and a market order of $10,000 costs half a tick to three ticks.
 - [ ] Costs decide a lot. A round trip with market orders costs about 0.1% plus slippage. With a stop 0.2% away that is half an R on every trade.
 
 ## Phase 11, finish: built
@@ -115,5 +157,34 @@ Open, needs the owner's computer:
 - [x] `node tools/flow/check-markets.mjs` on 30 December 2026, 14:20 UTC: all 8 markets OK. Live trades and order book arrive, no trade missing, no difference to a second request. The currencies are very quiet: no trade in 30 seconds, the last one 4 to 10 minutes old.
 - [x] Files of past days exist for all 8 markets, the newest was 29 December 2026.
 - [ ] A look at all of it in real Chrome.
-- [ ] The start values of the setups were chosen with Bitcoin in mind. Nothing is known about how they do on these markets. Volume is small, so big trades and walls mean less than on the CME.
-- [ ] Fees: the paper account counts 0.05% and 0.02%. Binance asked 0.04% and 0% for these markets on 4 November 2026, as an offer that can end.
+- [x] The start values were tested on the new markets, 2 November to 16 December 2026, same rules as above. **They do not work there.** Lines without trades are left out:
+
+| Market | Setup | Trades | Win rate | Before costs | After costs | Likely range | Profit factor | Drawdown | Losing streak | A coin does as well |
+|---|---|---|---|---|---|---|---|---|---|---|
+| QQQ | F01 IVB, break and retest | 8 | 25% | -0.37R | -0.57R | -1.20R to +0.26R | 0.35 | 5.5R | 4 | 65.9% |
+| QQQ | F02 IVB with a trigger | 8 | 13% | -0.61R | -1.04R | -1.56R to +0.10R | 0.26 | 10.3R | 7 | 97.7% |
+| QQQ | F03 Failed auction | 3 | 0% | -0.83R | -1.01R |  | 0.00 | 3.0R | 3 |  |
+| QQQ | F04 Value area retest | 2 | 0% | 0.00R | -0.11R |  | 0.00 | 0.2R | 2 |  |
+| QQQ | F05 Delta zone | 2 | 0% | -1.00R | -1.52R |  | 0.00 | 3.0R | 2 |  |
+| QQQ | F08 Candle framing | 20 | 30% | -0.10R | -0.72R | -1.39R to -0.02R | 0.46 | 19.5R | 5 | 84.4% |
+| SPY | F01 IVB, break and retest | 5 | 40% | +0.05R | -0.22R | -1.32R to +0.88R | 0.70 | 3.9R | 3 | 68.5% |
+| SPY | F02 IVB with a trigger | 2 | 50% | +1.01R | +0.36R |  | 1.01 | 1.3R | 1 |  |
+| SPY | F03 Failed auction | 5 | 40% | +0.80R | +0.16R | -1.86R to +2.17R | 1.45 | 4.0R | 2 | 25.9% |
+| SPY | F08 Candle framing | 23 | 35% | +0.10R | -0.65R | -1.26R to -0.18R | 0.40 | 16.3R | 6 | 39.9% |
+| XAU | F01 IVB, break and retest | 12 | 8% | -0.51R | -0.86R | -1.28R to -0.35R | 0.12 | 10.3R | 8 | 95.4% |
+| XAU | F02 IVB with a trigger | 11 | 9% | -0.68R | -1.28R | -1.81R to -0.61R | 0.15 | 16.3R | 10 | 89.2% |
+| XAU | F03 Failed auction | 10 | 40% | +0.10R | -0.30R | -1.27R to +0.70R | 0.83 | 4.3R | 3 | 26.8% |
+| XAU | F04 Value area retest | 4 | 50% | +1.14R | +0.92R |  | 3.17 | 1.5R | 2 |  |
+| XAU | F05 Delta zone | 5 | 20% | -0.16R | -1.21R | -2.48R to +0.86R | 0.46 | 8.9R | 4 | 49.8% |
+| XAU | F06 Momentum with big trades | 2 | 0% | -0.50R | -1.00R |  | 0.00 | 2.0R | 2 |  |
+| XAU | F08 Candle framing | 28 | 29% | -0.14R | -0.95R | -1.56R to -0.31R | 0.31 | 30.3R | 5 | 67.6% |
+| XAG | F01 IVB, break and retest | 16 | 38% | +0.31R | -0.28R | -0.80R to +0.29R | 0.57 | 6.6R | 4 | 7.2% |
+| XAG | F02 IVB with a trigger | 3 | 0% | -0.42R | -1.18R |  | 0.00 | 3.5R | 3 |  |
+| XAG | F08 Candle framing | 24 | 21% | -0.38R | -1.20R | -1.53R to -0.83R | 0.11 | 29.8R | 9 | 71.6% |
+| CL | F01 IVB, break and retest | 8 | 25% | -0.30R | -0.65R | -1.31R to +0.27R | 0.33 | 5.2R | 3 | 79.2% |
+| CL | F02 IVB with a trigger | 4 | 25% | -0.13R | -0.89R |  | 0.35 | 5.3R | 3 |  |
+| CL | F05 Delta zone | 2 | 0% | -1.00R | -1.86R |  | 0.00 | 3.7R | 2 |  |
+| CL | F08 Candle framing | 35 | 37% | +0.08R | -0.65R | -1.12R to -0.17R | 0.36 | 23.7R | 9 | 65.2% |
+
+  F08 loses on all five. All other lines have 16 trades or fewer. The three currencies exist at Binance only since 18 December: 6 free days, 3 trades in all, nothing can be said. The opening range closed beyond the broken side on 50% (Nasdaq), 48% (S&P), 52% (gold), 39% (silver) and 58% (oil) of the days.
+- [x] Fees, read from the fee pages of Binance on 30 December 2026: crypto 0.05% and 0.02%, as before. Funds, metals and currencies 0.04% for market orders and 0% for waiting orders. The paper account and the backtest now keep both pairs (`feesOf()` in `calc/kinds.js`, settings `taker2`, `maker2`). Binance can change them, then change the settings.

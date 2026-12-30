@@ -4,9 +4,9 @@ import { Assistant } from './assist.js';
 import { Broker } from './broker.js';
 import { Book } from './book.js';
 import { sessionAt } from './sessions.js';
-import { offDay } from './kinds.js';
+import { offDay, feesOf } from './kinds.js';
 import { TMASK, DAY, dayName, dayMs, find } from './format.js';
-export const COST = { taker: 0.0005, maker: 0.0002, funding: 0.0001, slip: 5 }, FREE = { taker: 0, maker: 0, funding: 0, slip: 0 }, QUARTER = 9e5;
+export const COST = { taker: 0.0005, maker: 0.0002, funding: 0.0001, slip: 5 }, FREE = { taker: 0, maker: 0, funding: 0, slip: 0 }, QUARTER = 9e5, costOf = market => ({ ...COST, ...feesOf(market) });
 
 // One signal on its own paper account: entry at the market in the second after the signal, then stop, targets and the rules of the setup.
 export class AutoTrade {
@@ -26,7 +26,7 @@ class Stream {
 }
 // market: { symbol, tick, step }. day: 'YYYY-MM-DD'. before: file of the day before, or null. file: this day. digs: short forms of stored days, only older ones are used.
 // book(from, to): what the recorder wrote in this stretch, or nothing. Returns every signal of the day with what became of it.
-export async function runDay({ market, day, before = null, file, digs = new Map(), set, only = null, bias = {}, zones = [], cost = COST, money = 25, balance = 10000, book = null }) {
+export async function runDay({ market, day, before = null, file, digs = new Map(), set, only = null, bias = {}, zones = [], cost = costOf(market), money = 25, balance = 10000, book = null }) {
   const D = dayMs(day), s = sessionAt('futures', D + DAY / 2), out = { day, trades: [], ready: 0, failed: 0, part: !before?.n, bias: null, book: false }; if (offDay(s.day, market, set?.weekends) || !file?.n) return { ...out, skipped: true };
   const older = new Map([...digs].filter(([k]) => k < D && k >= D - 34 * DAY)), A = new Assistant({ market, set, digs: older, bias, zones, only }), files = before?.n ? [before, file] : [file], S = new Stream(files), done = new Map(); let live = [];
   for (const f of files) A.trades(f, 0, f.n); A.time(s.from + 1000); if (!A.t || !isFinite(A.hours[0])) return { ...out, skipped: true };

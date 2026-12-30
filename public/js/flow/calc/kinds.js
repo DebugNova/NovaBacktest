@@ -16,6 +16,10 @@ export const kindOf = m => m?.kind || KNOWN[m?.symbol]?.kind || 'crypto';
 export const crypto = m => kindOf(m) === 'crypto';
 export const nameOf = symbol => KNOWN[symbol]?.name || '';
 export const title = symbol => nameOf(symbol) ? `${nameOf(symbol)}, ${symbol}` : symbol;
+// Binance asks other fees for the contracts on funds, metals and currencies: 0.04% and 0% for a normal account, read from its fee page on 30 December 2026.
+export const FEES = { crypto: { taker: 0.0005, maker: 0.0002 }, other: { taker: 0.0004, maker: 0 } }, feesOf = m => crypto(m) ? FEES.crypto : FEES.other;
+// The settings keep both: taker and maker for crypto, taker2 and maker2 for the others.
+export const feeKey = (k, m) => crypto(m) ? k : k + '2';
 export const unit = m => crypto(m) ? 'coins' : 'units';
 // Said wherever such a market is open, so nobody takes it for the futures.
 export function note(m) {
