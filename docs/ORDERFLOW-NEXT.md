@@ -25,12 +25,13 @@ Open:
 - [ ] F09 gave no signal in about 100 minutes of recorded BTC and ETH book on a quiet morning. It works only in invented tests. Needs a recorded New York session.
 - [ ] Only 5 signals each for F04 and F06 in 59 days, 10 were asked for. Try ETH.
 - [ ] After the look by eye two rules were corrected: F03 needs price accepted inside before an attempt, F02 does not enter once price has left the zone. The corrected signals were not looked at again.
-- [ ] Seen by eye: F06 also calls a slowly trending range a balance. The zones of F08 are often very large, those of F05 often very thin.
-- [ ] `flow-setups` passed in the owner's folder but failed once in a clean copy of commit c40a45d with "0 signals on the invented day". Cause not known. Look at this first.
-- [ ] `flow-trading` failed once while three other suites ran at the same time ("Cannot read properties of undefined (reading 'x')", a line on the chart was not found) and passed alone. Cause not known.
+- [x] F06 also called a slowly trending range a balance. New rule value `drift` (0.4, a start value): first third against last third of the range. The first numbers of F06 below were made before that.
+- [ ] Seen by eye: the zones of F08 are often very large, those of F05 often very thin.
+- [x] `flow-setups`, "0 signals on the invented day". Cause: after a change of day the page kept the setups of live (or of the day before) until the short forms of the older days were loaded. Their clock is later than the replay, so the test, and the owner, saw a finished but wrong panel. The worker now empties the setups at every restart of the stream. `test/flow/worker.test.js` fails without the fix.
+- [x] `flow-trading`, "reading 'x'". Cause: the test waited for `T >= t`, which live already meets, so on a busy computer it looked for the line before the replay was open. It now waits for the replay itself. The page also forgets the live clock at once when a replay opens.
 - [ ] After phase 9 only `flow-setups`, `flow-frame`, `flow-tools`, `flow-trading` and the unit tests were run. Run all browser tests.
 - [ ] Two-hour live run with the heatmap: stopped after 30 minutes. Until then page 74 to 100 MB, Chrome 772 to 837 MB, 144 pictures per second, no errors, no growth seen. `node tools/flow/long-run.cjs <port> 120 <log file>`.
-- [ ] From phase 8: compare live and replay pictures over an hour (done: 25 columns). Flip and iceberg marks were never seen on real data. A VWAP that starts every week is not built.
+- [ ] From phase 8: compare live and replay pictures over an hour (done: 25 columns). Flip and iceberg marks were never seen on real data. A VWAP that starts every week is built (Sunday 18:00 New York, needs all days since then).
 
 First numbers, BTCUSDT, 2 November to 29 December 2026, in R per signal **before costs**, all setups with start values. Fees of about 0.1% per round trip are often larger than the risk of a close stop.
 

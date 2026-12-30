@@ -7,6 +7,7 @@ import { Tape } from '../../public/js/flow/calc/tape.js';
 import { ZoneWatch } from '../../public/js/flow/calc/zonewatch.js';
 import { BigTrades, percentile } from '../../public/js/flow/calc/lines.js';
 import { autoGroup } from '../../public/js/flow/calc/profiles.js';
+import { weekAt } from '../../public/js/flow/calc/sessions.js';
 import { put, DAY } from '../../public/js/flow/calc/format.js';
 
 const D = Date.parse('2026-07-14T00:00:00Z'), H = 36e5, M = 60000;
@@ -32,3 +33,9 @@ test('a zone: new, first return, used up after a minute closed beyond it', () =>
   const c = zw([z], [], [110, 110, 104, 98, 99, 98, 97, 96, 95]); assert.equal(c.get('z').state, 'used'); const d = zw([z], [], [110, 98, 104, 107, 108, 109, 110]); assert.equal(d.get('z').state, 'touched'); assert.equal(zw([{ ...z, t: D + 60000 }], [], [110, 103, 110, 111]).get('z').state, 'new'); assert.equal(zw([z], [], [110, 95, 94]).get('z').state, 'touched');
 });
 test('an alert fires once, on a touch from either side', () => { const w = zw([], [{ id: 'a', price: 100, t: D }], [105, 103, 100, 105, 99, 101]); assert.deepEqual(w.take().map(e => [e.id, e.price]), [['a', 100]]); assert.equal(zw([], [{ id: 'a', price: 100, t: D }], [98, 102]).take().length, 1); assert.equal(zw([], [{ id: 'a', price: 100, t: D }], [101, 102]).take().length, 0); });
+test('VWAP of the week: stored days before the tape count as if every trade had been read', () => {
+  const T = D + 15 * H, k = deskAt(T), cfg = { kind: 'time', size: M, vwap: [{ start: 'week' }] }, v = k.chart('a', cfg).packet(T, true).vwap[0], sunday = D - 2 * DAY + 22 * H; let w = 0, a = 0, q = 0;
+  for (const f of F) for (let i = 0; i < f.n; i++) { const t = f.day + (f.rows[i * 4 + 1] & 0x7fffffff); if (t < sunday || t > T) continue; const e = f.rows[i * 4 + 2] - 480000, s = f.rows[i * 4 + 3]; w += s; a += e * s; q += e * e * s; } assert.ok(Math.abs(v[0].at(-1) - (480000 + a / w)) < 1e-6); assert.ok(Math.abs(v[1].at(-1) - Math.sqrt(q / w - (a / w) ** 2)) < 1e-6);
+  const h = new Desk(); h.reset({ days: ['x'] }); h.profiles.dig.set(F[0].day, readDigest(digest(F[0]).buffer)); h.trades(F[2], 0, 9000, true); h.time(T); const c = h.chart('a', cfg); assert.ok(isNaN(c.packet(T, true).vwap[0][0].at(-1)), 'a day is missing: no line instead of a wrong one'); h.profiles.dig.set(F[1].day, readDigest(digest(F[1]).buffer)); c.older(); const p = c.packet(T); assert.ok(p.first && isFinite(p.vwap[0][0].at(-1)), 'the line appears once the day is there');
+});
+test('the trading week starts on Sunday at 18:00 New York, also around the change of clocks', () => { for (const [t, from] of [['2026-07-14T12:00Z', '2026-07-12T22:00Z'], ['2026-07-12T21:59Z', '2026-07-05T22:00Z'], ['2026-03-07T12:00Z', '2026-03-01T23:00Z'], ['2026-03-09T12:00Z', '2026-03-08T22:00Z']]) assert.equal(weekAt(Date.parse(t)).from, Date.parse(from), t); });

@@ -15,4 +15,8 @@ export function readDigest(buffer) { const a = new Float64Array(buffer), H = 8 +
 export function addDigest(prof, d, from, to) { for (let i = 0; i < 48; i++) { const t = d.day + i * HALF; if (t < from || t + HALF > to) continue; const a = d.parts[i]; for (let k = 0; k < a.length; k += 3) { prof.room(a[k]); prof.buy[a[k] - prof.lo] += a[k + 1]; prof.sell[a[k] - prof.lo] += a[k + 2]; prof.n++; } } return prof; }
 // High, low, close and volume from the minute candles.
 export function digestRange(d, from, to) { const r = { o: 0, h: -Infinity, l: Infinity, c: 0, buy: 0, sell: 0 }; for (let i = Math.max(0, Math.ceil((from - d.day) / 60000)); i < Math.min(1440, (to - d.day) / 60000); i++) { const k = i * 6, m = d.min; if (!m[k]) continue; r.o ||= m[k]; r.h = Math.max(r.h, m[k + 1]); r.l = Math.min(r.l, m[k + 2]); r.c = m[k + 3]; r.buy += m[k + 4]; r.sell += m[k + 5]; } return r; }
+// Sums for a VWAP over from..to, both at half hours, with p0 as the zero point. null when a day in between is not stored.
+export function weekSums(digs, from, to, p0) {
+  let w = 0, a = 0, q = 0; for (let day = Math.floor(from / DAY) * DAY; day < to; day += DAY) { const d = digs.get(day); if (!d) return null; for (let i = 0; i < 48; i++) { const t = day + i * HALF; if (t < from || t + HALF > to) continue; const r = d.parts[i]; for (let k = 0; k < r.length; k += 3) { const v = r[k + 1] + r[k + 2], e = r[k] - p0; w += v; a += e * v; q += e * e * v; } } } return { w, a, q };
+}
 export const DAYLEN = DAY;

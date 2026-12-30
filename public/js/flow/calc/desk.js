@@ -6,14 +6,17 @@ import { Book } from './book.js';
 import { TMASK } from './format.js';
 import { ZoneWatch } from './zonewatch.js';
 import { Profiles } from './profiles.js';
+import { weekSums } from './digest.js';
 
 export const COLS = ['t', 't1', 'o', 'h', 'l', 'c', 'buy', 'sell', 'nb', 'ns', 'dmin', 'dmax'];
 export class ChartCalc {
-  constructor(tape, cfg) { this.tape = tape; this.set(cfg); }
+  constructor(tape, cfg, before) { this.tape = tape; this.before = before; this.set(cfg); }
   set(cfg) {
     const old = this.cfg; this.cfg = cfg; const same = old && old.kind === cfg.kind && old.size === cfg.size, eq = k => same && JSON.stringify(old[k]) === JSON.stringify(cfg[k]);
-    if (!same) this.bars = new Bars(cfg.kind, cfg.size); if (!eq('cvd')) this.cvd = new Cvd({ ...cfg.cvd, max: cfg.cvd?.max || Infinity }); if (!eq('vwap')) this.vwaps = (cfg.vwap || []).map(v => new Vwap(v)); this.sent = null;
+    if (!same) this.bars = new Bars(cfg.kind, cfg.size); if (!eq('cvd')) this.cvd = new Cvd({ ...cfg.cvd, max: cfg.cvd?.max || Infinity }); if (!eq('vwap')) this.vwaps = (cfg.vwap || []).map(v => new Vwap(v, this.before)); this.sent = null;
   }
+  // Older days have arrived: a VWAP of the week can now start where the week starts.
+  older() { if (this.vwaps.some(v => v.blind)) { this.vwaps = this.vwaps.map(v => v.blind ? new Vwap(v, this.before) : v); this.sent = null; } }
   update() { this.bars.update(this.tape); this.cvd.update(this.tape, this.bars); for (const v of this.vwaps) v.update(this.tape, this.bars); }
   // Everything from the first changed candle on.
   packet(now, all) {
@@ -36,5 +39,5 @@ export class Desk {
   }
   onBook(e) { if (e.none || e.gap) { this.hasBook = false; if (e.gap) this.book.load([], []); this.bookT = e.t; return; } this.bookT = e.t; if (e.full) { this.book.load(e.bids, e.asks); this.hasBook = true; } else { for (const [p, s] of e.bids) this.book.update(1, p, s); for (const [p, s] of e.asks) this.book.update(-1, p, s); } }
   time(t) { this.t = t; this.big.update(this.tape).settle(t); this.m1.update(this.tape); }
-  chart(id, cfg) { const c = this.charts.get(id); if (c) c.set(cfg); else this.charts.set(id, new ChartCalc(this.tape, cfg)); return this.charts.get(id); }
+  chart(id, cfg) { const c = this.charts.get(id); if (c) c.set(cfg); else this.charts.set(id, new ChartCalc(this.tape, cfg, (a, b, p) => weekSums(this.profiles.dig, a, b, p))); return this.charts.get(id); }
 }

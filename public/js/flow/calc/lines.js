@@ -1,6 +1,6 @@
 // CVD, VWAP, big trades and the opening range. Each one reads on from where it stopped.
 import { TMASK, SELL } from './format.js';
-import { sessionAt, nyTime } from './sessions.js';
+import { sessionAt, nyTime, weekAt } from './sessions.js';
 import { profileOf, valueArea, autoGroup } from './profile.js';
 
 const col = n => new Float64Array(n);
@@ -9,8 +9,8 @@ class Follow { // values per candle, growing with the candles
   room(n) { while (this.cap < n) { this.cap *= 2; for (const c of this.cols) { const a = col(this.cap); a.set(this[c]); this[c] = a; } } }
 }
 // Start again at: 'utc', 'cash' (9:30 New York), 'futures' (18:00 New York) or 'all' (never).
-function nextStart(kind, t) { if (kind === 'all') return Infinity; if (kind === 'cash') { const a = nyTime(t, 9.5); return a > t ? a : nyTime(a + 25 * 36e5, 9.5); } return sessionAt(kind, t).to; }
-const thisStart = (kind, t) => kind === 'all' ? -Infinity : kind === 'cash' ? (nyTime(t, 9.5) <= t ? nyTime(t, 9.5) : nyTime(t - 24 * 36e5, 9.5)) : sessionAt(kind, t).from;
+function nextStart(kind, t) { if (kind === 'all') return Infinity; if (kind === 'week') return weekAt(t).to; if (kind === 'cash') { const a = nyTime(t, 9.5); return a > t ? a : nyTime(a + 25 * 36e5, 9.5); } return sessionAt(kind, t).to; }
+const thisStart = (kind, t) => kind === 'all' ? -Infinity : kind === 'week' ? weekAt(t).from : kind === 'cash' ? (nyTime(t, 9.5) <= t ? nyTime(t, 9.5) : nyTime(t - 24 * 36e5, 9.5)) : sessionAt(kind, t).from;
 
 // CVD as candles. min and max filter by trade size in lots.
 export class Cvd extends Follow {
@@ -27,13 +27,14 @@ export class Cvd extends Follow {
 }
 // VWAP and standard deviation in ticks, per candle. `from` anchors it at a moment instead of a session.
 export class Vwap extends Follow {
-  constructor({ start = 'utc', from = null } = {}) { super(['m', 's']); Object.assign(this, { start, from }); this.until = null; this.zero(0); }
+  // before(from, to, p0): sums of stored days that lie before the tape, or null when a part is missing. Only the week needs it.
+  constructor({ start = 'utc', from = null } = {}, before = null) { super(['m', 's']); Object.assign(this, { start, from, before }); this.until = null; this.zero(0); }
   zero(p) { this.p0 = p; this.w = this.a = this.q = 0; }
   update(tape, bars) {
-    this.room(bars.n + 1); let b = this.b, i0 = b + 1 < bars.n ? bars.i0[b + 1] : Infinity; const put = () => { if (b < 0) return; if (!this.w) { this.m[b] = this.s[b] = NaN; return; } const e = this.a / this.w; this.m[b] = this.p0 + e; this.s[b] = Math.sqrt(Math.max(0, this.q / this.w - e * e)); };
+    this.room(bars.n + 1); let b = this.b, i0 = b + 1 < bars.n ? bars.i0[b + 1] : Infinity; const put = () => { if (b < 0) return; if (!this.w || this.blind) { this.m[b] = this.s[b] = NaN; return; } const e = this.a / this.w; this.m[b] = this.p0 + e; this.s[b] = Math.sqrt(Math.max(0, this.q / this.w - e * e)); };
     for (const [f, a, z, g] of tape.segs(this.i)) for (let i = a, k = a * 4, R = f.rows; i < z; i++, k += 4) {
       const t = f.day + (R[k + 1] & TMASK), p = R[k + 2], w = R[k + 3], n = g + i - a; if (n >= i0) { put(); b++; i0 = b + 1 < bars.n ? bars.i0[b + 1] : Infinity; }
-      if (this.from !== null) { if (t < this.from) continue; if (!this.w) this.zero(p); } else if (this.until === null || t >= this.until) { this.zero(p); this.until = nextStart(this.start, t); }
+      if (this.from !== null) { if (t < this.from) continue; if (!this.w) this.zero(p); } else if (this.until === null || t >= this.until) { const first = this.until === null; this.zero(p); this.blind = false; this.until = nextStart(this.start, t); if (first && this.start === 'week' && weekAt(t).from < f.day) { const s = this.before?.(weekAt(t).from, f.day, p); if (s) Object.assign(this, s); else this.blind = true; } }
       const e = p - this.p0; this.w += w; this.a += e * w; this.q += e * e * w;
     }
     this.b = b; put(); this.i = tape.n; return this;

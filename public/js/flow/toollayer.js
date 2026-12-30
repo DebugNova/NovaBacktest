@@ -62,7 +62,7 @@ export class ToolLayer {
   // Space above and below the candles that numbers and letters need, in pixels.
   room(ch) { const S = this.S; ch.plain = S.framing.on && S.framing.numbers && ch.bw >= 34; return ch.plain ? [56, 24] : S.hints.on ? [38, 38] : null; }
   levels() {
-    const out = [], S = this.S, v = this.ivb.at(-1), add = (id, name, price, kind = 'ivb') => out.push({ id, name, price: Math.round(price), kind }); if (S.ivb.on && v) { add('i-h', 'IVB high', v.high); add('i-l', 'IVB low', v.low); if (!v.forming) { add('i-m', 'IVB middle', v.mid); add('i-p', 'IVB POC', v.poc, 'poc'); if (v.brk) { const s = v.brk.side, k = s > 0 ? v.high : v.low; add('i-t1', 'Protection', k + s * S.ivb.protection * v.size); add('i-t2', 'Ext. Avg', k + s * S.ivb.ext * v.size); } } }
+    const out = [], S = this.S, v = this.ivb.at(-1), add = (id, name, price, kind = 'ivb') => isFinite(price) && out.push({ id, name, price: Math.round(price), kind }); if (S.ivb.on && v) { add('i-h', 'IVB high', v.high); add('i-l', 'IVB low', v.low); if (!v.forming) { add('i-m', 'IVB middle', v.mid); add('i-p', 'IVB POC', v.poc, 'poc'); if (v.brk) { const s = v.brk.side, k = s > 0 ? v.high : v.low; add('i-t1', 'Protection', k + s * S.ivb.protection * v.size); add('i-t2', 'Ext. Avg', k + s * S.ivb.ext * v.size); } } }
     const q = this.ch.s, e = q.n - 1; if (this.flow.vwapOn && q.vwap[0] && e >= 0 && S.vwap.on) { const [m, s] = q.vwap[0]; add('vw', 'VWAP', m[e], 'vwap'); [1, 2, 3].forEach((k, i) => { if (S.vwap.bands[i]) { add('vw+' + k, `VWAP +${k}`, m[e] + k * s[e], 'vwap'); add('vw-' + k, `VWAP -${k}`, m[e] - k * s[e], 'vwap'); } }); } return out;
   }
 }
