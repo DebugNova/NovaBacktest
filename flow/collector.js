@@ -96,7 +96,8 @@ export class Collector extends EventEmitter {
   // ---- order book
   // A price between two ticks keeps its text, see Fold in calc/book.js.
   rows(a, side) { const m = this.mk; return a.map(([p, q]) => { const k = toTicks(p, m, side); return Math.abs(+p / m.tick - k) < 1e-3 ? [k, toLots(q, m)] : [k, toLots(q, m), +p]; }); }
-  hole() { const t = Math.round(this.now() + this.skew); this.holeT = t; this.books.gap(t); this.emit('bookgap', t); }
+  // Never before the last change that arrived: the two clocks differ a little, and a gap in the past would be lost when the book is read again.
+  hole() { const t = Math.max(Math.round(this.now() + this.skew), this.bookT || 0); this.holeT = t; this.books.gap(t); this.emit('bookgap', t); }
   async loadBook(why) {
     if (this.loading) return; this.loading = true; if (this.state.book === 'live') this.hole(); this.set('book', 'reconnecting'); this.why = why;
     try {

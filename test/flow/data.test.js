@@ -66,6 +66,8 @@ test('collector: missed trades are loaded by ID, a cut connection recovers, the 
   bk.say({ e: 'depthUpdate', U: 95, u: 101, pu: 94, T: clock, b: [['49999.9', '0']], a: [] }); await sleep(120); assert.equal(c.state.book, 'live'); assert.deepEqual([...c.sync.book.bids], []); bk.say({ e: 'depthUpdate', U: 102, u: 103, pu: 101, T: clock, b: [['49999.8', '3']], a: [] }); assert.deepEqual(c.sync.book.best(), [499998, 500001]);
   tr.onclose(); assert.equal(c.status().light, 'reconnecting'); await sleep(450); const t2 = Sock.all.at(-1); assert.notEqual(t2, tr); t2.say(raw(2510)); await sleep(10); assert.equal(got.at(-1), 2510); assert.ok(got.every((x, i) => x === 1000 + i)); assert.equal(c.state.trades, 'live');
   clock += 7000; c.watch(); assert.equal(c.state.book, 'live'); await sleep(60); assert.equal(c.state.book, 'reconnecting'); // silent, and the exchange has other prices by now
+  // The clock of the exchange runs a little ahead: the gap still belongs after the last change, or a replay shows the old book as if nothing had happened.
+  let gap = 0; c.on('bookgap', t => { gap = t; }); c.bookT = clock + 130; c.hole(); assert.equal(gap, clock + 130); c.bookT = clock - 500; c.hole(); assert.equal(gap, clock);
   c.stop();
   const f = TL.readDay('LIVEUSDT', '2026-12-28'); assert.equal(f.n, got.length); assert.equal(F.gaps(f).length, 0);
 });
