@@ -81,7 +81,16 @@ Found while using the view and fixed: opening Liquidity in replay stopped all ca
 | Replay x400 without skipping | 400 times real speed reached, no trade missing |
 | Full redraw under 8 ms, 60 pictures per second while dragging | Measured in real Chrome in phases 4 and 6, about 1 ms for 300 footprint candles. Not measured again after phase 11, no Chrome here |
 | Trade on the chart under 300 ms | Not measured here, needs the exchange. Packets go out every 70 ms, the worker sends every 30 ms |
-| Four hours live with the heatmap | Only 52 minutes, with invented live trades and book, on Node: server 128 to 118 MB, calculations together with the pretend exchange 257 to 290 MB while 57,000 trades and 12,000 heatmap columns came in, no errors. A slow growth is left (about 35 MB in an hour), not explained yet. Four hours in real Chrome still to be done |
+| Four hours live with the heatmap | Only 52 minutes, with invented live trades and book, on Node: server 128 to 118 MB, calculations together with the pretend exchange 257 to 290 MB while 57,000 trades and 12,000 heatmap columns came in, no errors. The growth was a fault of the app, found and fixed afterwards, see below. Four hours in real Chrome still to be done |
+
+Memory in the live run, measured part by part (heap after clean-up, invented trades, 20 per second):
+
+- **The cause:** the calculations kept every joined trade as an object for the big trades. It did not depend on heatmap, setups, chart or book: with each of them switched off the growth was the same. Two memory pictures five and a half minutes apart differed by 81,900 of these objects and almost nothing else. A day with 1.8 million trades cost 253 MB, each stored day before it the same again.
+- **The fix:** `desk.js` hands each joined trade out once and forgets it. After a change of filter or stream it is read from the tape again (`bigAll`, about 0.15 s for a day). The same day now costs 12 MB. With 304,000 trades the calculations need 9 MB instead of 41 MB, with everything switched on 13 MB instead of 45 MB. `test/flow/tools.test.js` checks that each trade arrives exactly once and that the list stays short.
+- **Server:** it kept up to 60,000 trades in a list that nobody read (about 6 MB). Removed, after that its memory stays level.
+- **Page** (stand-in, 7 minutes for each workspace): 0.5 to 1.3 MB more, slowing down, no elements left behind.
+- **Pretend exchange:** its own 5 MB per hour were part of the first number.
+- What still grows on purpose: the trades themselves, 16 bytes each, about 28 MB for a busy day.
 
 Open:
 

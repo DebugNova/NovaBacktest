@@ -10,7 +10,7 @@ import { TMASK, SELL } from './calc/format.js';
 import { Assistant } from './calc/assist.js';
 import { ChartTools, bigFilter, openings, volatility, ivbStats, DEF } from './calc/tools.js';
 
-const desk = new Desk(), foot = new Map(), say = (k, d = {}, t) => postMessage({ k, ...d }, t || []); let dirty = false, gen = 0, all = true, profs = [], profSet = { group: 0, share: 0.7 }, profAt = 0, profAsk = true, daysQ = null, daysAt = 0, digests = null, toolSet = structuredClone(DEF), tools = new Map(), bigN = 0, bigGen = -1, slowAt = 0, ivbKey = '', broker = null, freshRun = false, accAt = 0, heat = null, heatSet = null, heatRun = 0, heatWait = null, dom = null, domAt = 0, tape = null, tapeI = 0;
+const desk = new Desk(), foot = new Map(), say = (k, d = {}, t) => postMessage({ k, ...d }, t || []); let dirty = false, gen = 0, all = true, profs = [], profSet = { group: 0, share: 0.7 }, profAt = 0, profAsk = true, daysQ = null, daysAt = 0, digests = null, toolSet = structuredClone(DEF), tools = new Map(), bigGen = -1, slowAt = 0, ivbKey = '', broker = null, freshRun = false, accAt = 0, heat = null, heatSet = null, heatRun = 0, heatWait = null, dom = null, domAt = 0, tape = null, tapeI = 0;
 let assist = null, assistCfg = null, assistFrom = 0, assistAt = 0, assistT = 0, assistOk = false;
 const buffers = p => { const out = []; const go = v => { if (ArrayBuffer.isView(v)) out.push(v.buffer); else if (v && typeof v === 'object') for (const x of Object.values(v)) go(x); }; go(p); return out; };
 const sink = {
@@ -58,7 +58,8 @@ function sendTools() {
   // Only the main chart shows them. The seconds below the heatmap are far too many candles for it.
   for (const [id, c] of desk.charts) { if (id !== 'main') continue; let t = tools.get(id); if (!t || t.bars !== c.bars || t.cvd !== c.cvd || t.gen !== gen || t.set !== toolSet) { t = new ChartTools(desk, c, toolSet); t.gen = gen; tools.set(id, t); } const v = t.update(); if (v) say('tools', { id, ...v }, [v.poc.buffer, v.val.buffer, v.vah.buffer]); }
   // Big trades: everything above the 95% line is kept on the page, so the filter can be moved without waiting.
-  const L = desk.big.list; if (bigGen !== gen) { bigGen = gen; bigN = 0; } const now = performance.now(), slow = now - slowAt > 900; if (slow) slowAt = now; if (bigN < L.length || slow) { const f = bigFilter(desk, toolSet.pct), k = f.from === null ? 0 : bigFilter(desk, 0.95).size, out = []; if (f.from !== null || L.length > 3000) { for (let i = bigN; i < L.length; i++) { const x = L[i]; if (x.size >= k) out.push(x.t, x.price, x.size, x.side, x.n, x.first, x.last, x.t1); } const from = bigN; bigN = L.length; const a = Float64Array.from(out); say('big', { first: from === 0, a, auto: f.size, from: f.from, qs: QS.map(q => bigFilter(desk, q).size) }, [a.buffer]); } }
+  // The list is emptied after each packet. After a change of the stream or of the filter everything is read from the tape again.
+  const now = performance.now(), slow = now - slowAt > 900, anew = bigGen !== gen || desk.bigOld; if (slow) slowAt = now; if (anew || desk.big.list.length || slow) { const f = bigFilter(desk, toolSet.pct), k = f.from === null ? 0 : bigFilter(desk, 0.95).size, out = []; if (f.from !== null) { bigGen = gen; const L = anew ? desk.bigAll(k) : desk.big.list; for (const x of L) if (x.size >= k) out.push(x.t, x.price, x.size, x.side, x.n, x.first, x.last, x.t1); desk.big.list.length = 0; const a = Float64Array.from(out); say('big', { first: anew, a, auto: f.size, from: f.from, qs: QS.map(q => bigFilter(desk, q).size) }, [a.buffer]); } }
   const o = openings(desk, toolSet.ivb), key = JSON.stringify(o); if (key !== ivbKey) { ivbKey = key; say('ivb', { list: o }); } if (slow) say('vola', { v: volatility(desk) });
 }
 function send() {

@@ -14,7 +14,7 @@ export class Collector extends EventEmitter {
   // deps: replaced in tests
   constructor(mk, { Socket = globalThis.WebSocket, ask = rest, now = Date.now, record = () => true } = {}) {
     super(); this.setMaxListeners(100); Object.assign(this, { mk, Socket, ask, now, record }); this.log = new TradeLog(mk); this.log.onday = d => { this.emit('day', dayName(d)); }; this.books = new BookLog(mk.symbol);
-    this.sync = new BookSync(why => this.loadBook(why)); this.socks = {}; this.held = null; this.recent = []; this.state = { trades: 'off', book: 'off' }; this.lag = 0; this.skew = 0; this.running = false; this.gapCount = 0; this.filling = null; this.reconnects = 0;
+    this.sync = new BookSync(why => this.loadBook(why)); this.socks = {}; this.held = null; this.state = { trades: 'off', book: 'off' }; this.lag = 0; this.skew = 0; this.running = false; this.gapCount = 0; this.filling = null; this.reconnects = 0;
   }
   start() {
     if (this.running) return; this.running = true; if (OFFLINE) { this.set('trades', 'offline'); this.set('book', 'offline'); return; }
@@ -46,7 +46,7 @@ export class Collector extends EventEmitter {
     if (this.held) { this.held.push(tr); return; } const last = this.log.lastId;
     if (last != null && tr.id > last + 1) { this.held = [tr]; this.closeGap(last + 1, tr.id - 1); return; } this.take(tr); if (this.state.trades !== 'live') this.set('trades', 'live');
   }
-  take(tr) { if (!this.log.add(tr)) return; this.recent.push(tr); if (this.recent.length > 60000) this.recent.splice(0, 20000); this.emit('trade', tr); }
+  take(tr) { if (!this.log.add(tr)) return; this.emit('trade', tr); }
   // Trades that were missed are loaded by their ID before the new ones go on. A hole that is too large is filled later, step by step.
   async closeGap(from, to) {
     if (to - from + 1 > CLOSE_NOW * PAGE) { this.gap = { from, to, at: this.now() }; }

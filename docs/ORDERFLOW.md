@@ -38,6 +38,7 @@ Tools read on from where they stopped (`update(tape)`), so a new trade never rec
 
 - `calc/tools.js`: everything that looks at finished candles (imbalance zones, framing, hints, effort), filter for big trades, opening ranges and their statistics, volatility. `calc/patterns.js` holds the pattern rules, `PARAMS` their start values.
 - `tooldefs.js`: names and settings of the tools. A new tool needs an entry there, a part in `ChartTools.update()`, a drawing in `toollayer.js` and its settings in `toolwin.js`.
+- `desk.big.list` only holds joined trades that have not been sent yet. Never keep them: a busy day has more than a million. `desk.bigAll(min)` reads them again from the tape.
 - The automatic filter for big trades is a share of all joined trades of the stored day before. It never uses later trades.
 
 ## Heatmap

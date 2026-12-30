@@ -21,3 +21,12 @@ test('opening range on the desk: forming, complete, targets only after a finishe
   assert.equal(at(3, D + 13.7 * H).forming, true); const v = at(4, D + 14 * H); assert.deepEqual([v.high, v.low, v.brk], [110, 100, undefined]); assert.equal(at(5, D + 14 * H + M + 30000).brk, undefined); assert.deepEqual(at(6, D + 14 * H + 2 * M).brk, { side: 1, t: D + 14 * H + 2 * M });
 });
 test('filter for big trades comes from the day before, never from later', () => { const k = new Desk(); k.reset({}); k.t = D + H; const q = v => ({ day: v[0], q: Array(10).fill(v[1]) }); k.profiles.dig.set(1, q([D - 864e5, 40])); k.profiles.dig.set(2, q([D, 99])); assert.deepEqual(bigFilter(k, 0.999), { size: 40, from: D - 864e5 }); });
+// Every joined trade used to stay in memory as an object: 250 MB for one busy day. Now they are handed out once, and nothing may get lost by that.
+test('big trades: each one arrives exactly once, and the list stays short', async () => {
+  const { Desk } = await import('../../public/js/flow/calc/desk.js'), { BigTrades } = await import('../../public/js/flow/calc/lines.js'), { Tape } = await import('../../public/js/flow/calc/tape.js');
+  const N = 120000, rows = new Uint32Array(N * 4), day = Date.UTC(2026, 11, 28); let r = 5, t = 0; const rnd = n => (r = r * 48271 % 2147483647) % n; for (let i = 0; i < N; i++) { t += rnd(3) ? 0 : rnd(120); rows.set([i, (rnd(2) ? 0 : 0x80000000) + t, 500000 + rnd(50), 1 + rnd(300)], i * 4); }
+  const f = { day, base: 0, rows, n: N }, key = x => [x.t, x.price, x.size, x.side, x.n, x.t1].join(), tape = new Tape(); tape.add(f, 0, N); const all = new BigTrades({}).update(tape).settle(Infinity).list.map(key);
+  const d = new Desk(); let got = [], most = 0, again = 0; const steps = [50000, 7, 1, 0, 300, 2000, 1, 30000, 15, 4000]; for (let a = 0, k = 0; a < N; k++) { const b = Math.min(N, a + steps[k % steps.length]); d.trades(f, a, b, false); d.time(b < N ? day + (rows[(b - 1) * 4 + 1] & 0x7fffffff) + rnd(3) * 30 : 9e15); a = b; most = Math.max(most, d.big.list.length); if (d.bigOld) { got = d.bigAll(0).map(key); again++; } else { got.push(...d.big.list.map(key)); d.big.list.length = 0; } }
+  assert.ok(again >= 2 && most <= 20000); assert.equal(got.length, all.length); assert.deepEqual(got, all);
+  const e = new Desk(); for (let a = 0; a < N; a += 100) { e.trades(f, a, a + 100, false); e.time(day + (rows[(a + 99) * 4 + 1] & 0x7fffffff)); assert.ok(e.big.list.length <= 20000); } e.time(9e15); assert.deepEqual(e.bigAll(250).map(key), all.filter(k => +k.split(',')[2] >= 250)); // nobody fetches
+});
