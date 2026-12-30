@@ -1,0 +1,38 @@
+// The Liquidity workspace: map, ladder and stored book show the same sizes; a replay looks like the live screen; days without a book stay empty.
+(async () => {
+  const { fakeExchange } = await import('../flow/fake-exchange.mjs'), X = await fakeExchange({ every: 100 }); process.env.BT_FLOW_EXCHANGE = X.url;
+  await require('./lib.cjs').run('flow-heat', 5336, async ({ pg, ok, shot, port }) => {
+    pg.setDefaultTimeout(9000); const wait = ms => pg.waitForTimeout(ms), post = (p, b) => pg.evaluate(([p, b]) => fetch('/api/flow/' + p, { method: 'POST', body: JSON.stringify(b) }).then(r => r.json()), [p, b]);
+    await pg.goto('http://localhost:' + port + '/#/flow'); await pg.waitForSelector('.flow'); await pg.keyboard.press('3'); await pg.waitForFunction(() => app.flow.heatPanel?.st.last && app.flow.ladderPanel?.l); await wait(6000);
+    ok(await pg.evaluate(() => !!app.flow.heatPanel.gl), 'WebGL is used');
+
+    // right edge of the map, ladder and stored book at the same moment
+    const same = await pg.evaluate(async () => {
+      const F = app.flow, H = F.heatPanel, { readBook } = await import('/js/flow/feed.js'), { Book } = await import('/js/flow/calc/book.js'), sleep = ms => new Promise(r => setTimeout(r, ms)); let best = null;
+      for (let i = 0; i < 40 && !best; i++) { await sleep(35); const c = H.st.last, l = F.ladderPanel.l; if (l && c && l.t > c.t - 60 && l.t <= c.t) best = { c, l: structuredClone(l), now: { ...H.now0, v: [...H.now0.v] } }; } if (!best) return null; await sleep(5600);
+      const { c, l } = best, d = new Date(c.t).toISOString().slice(0, 10), ev = await readBook(new Uint8Array(await (await fetch(`/api/flow/book/BTCUSDT/${d}?from=${c.t - 1000}&to=${c.t}`)).arrayBuffer())), b = new Book(); for (const e of ev) { if (e.t > c.t) break; if (e.full) b.load(e.bids, e.asks); else { for (const [p, s] of e.bids) b.update(1, p, s); for (const [p, s] of e.asks) b.update(-1, p, s); } }
+      const g = H.base, rows = new Map(), add = (p, s, k) => { const r = Math.floor(p / g), o = rows.get(r) || [0, 0]; o[k] += s; rows.set(r, o); }; for (const [p, s] of b.bids) add(p, s, 0); for (const [p, s] of b.asks) add(p, s, 1); let n = 0, bad = 0; for (const [r, [x, y]] of rows) { const i = r - c.lo; if (i < 0 || i >= 1024) continue; n++; if (Math.abs(H.st.L[0].rows[((c.t / 250) % 4096) * 1024 + ((r % 1024) + 1024) % 1024] - (x >= y ? x : -y)) > 0.01) bad++; }
+      let ln = 0, lbad = 0; for (let i = 0; i < l.bid.length; i++) { const p0 = (l.lo + i) * l.g; let x = 0, y = 0; for (const [p, s] of b.bids) if (Math.floor(p / l.g) === l.lo + i) x += s; for (const [p, s] of b.asks) if (Math.floor(p / l.g) === l.lo + i) y += s; if (x || y) { ln++; if (x !== l.bid[i] || y !== l.ask[i]) lbad++; } void p0; } return { n, bad, ln, lbad };
+    }); ok(same && same.n > 20 && !same.bad, `map: ${same?.n} rows equal to the stored book`); ok(same && same.ln > 5 && !same.lbad, `ladder: ${same?.ln} rows equal to the stored book`);
+    await shot('live');
+
+    // cut the connection: a grey gap, then it goes on
+    X.cut(1500); await pg.waitForFunction(() => app.flow.status.light === 'reconnecting'); await pg.waitForFunction(() => app.flow.status.light === 'live', null, { timeout: 15000 }); await wait(2500); const gap = await pg.evaluate(() => { const L = app.flow.heatPanel.st.L[0]; let n = 0; for (const s of L.state) if (s === 2) n++; return n; }); ok(gap >= 4, `the gap is grey, ${gap} columns`); await shot('gap');
+
+    // the same stretch in replay
+    const live = await pg.evaluate(() => { const H = app.flow.heatPanel, L = H.st.L[0], T = Math.floor((H.st.last.t - 1500) / 250) * 250, out = {}; for (let t = T - 6000; t <= T; t += 250) { const k = (t / 250) % 4096; if (L.t[k] === t) out[t] = [L.state[k], L.bb[k], L.ba[k], L.lo[k], ...L.rows.slice(k * 1024, k * 1024 + 1024)].join(); } H.follow = false; H.free = true; H.tR = T; H.mid = (L.bb[(T / 250) % 4096] + L.ba[(T / 250) % 4096]) / 2; H.span = H.base * 200; H.pps = 40; H.zoom = null; H.cross = null; H.moved = true; H.draw(); return { T, out, mid: H.mid }; });
+    await wait(700); const pick = () => pg.evaluate(() => { const H = app.flow.heatPanel; H.scale = 5000; H.goal = 5000; H.measure = () => {}; H.render(); const c = document.createElement('canvas'); c.width = 300; c.height = 200; const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(H.gc, 0, 0, H.W * H.dpr, H.box.price.h * H.dpr, 0, 0, 300, 200); return [...g.getImageData(0, 0, 300, 200).data].filter((_, i) => i % 4 !== 3); }); const a = await pick(); await wait(6000); const day = new Date(live.T).toISOString().slice(0, 10);
+    await pg.evaluate(([d, t]) => app.flow.replayDay('BTCUSDT', d, t), [day, live.T + 300]); await pg.waitForFunction(t => app.flow.heatPanel?.st.last?.t >= t && app.flow.status.light === 'replay', live.T, { timeout: 15000 }); await wait(500);
+    const cmp = await pg.evaluate(([L]) => { const S = app.flow.heatPanel.st.L[0]; let n = 0, bad = 0; for (const [t, v] of Object.entries(L.out)) { const k = (+t / 250) % 4096; n++; if (S.t[k] !== +t || [S.state[k], S.bb[k], S.ba[k], S.lo[k], ...S.rows.slice(k * 1024, k * 1024 + 1024)].join() !== v) bad++; } return [n, bad]; }, [live]); ok(cmp[0] > 20 && cmp[1] === 0, `replay: ${cmp[0]} columns identical to live`);
+    await pg.evaluate(([T, mid]) => { const H = app.flow.heatPanel; H.follow = false; H.free = true; H.tR = T; H.mid = mid; H.span = H.base * 200; H.pps = 40; H.zoom = null; H.moved = true; H.draw(); }, [live.T, live.mid]); await wait(400); const b = await pick(); let diff = 0; for (let i = 0; i < a.length; i++) if (Math.abs(a[i] - b[i]) > 6) diff++; ok(diff / a.length < 0.005, `the picture is the same, ${(100 * diff / a.length).toFixed(2)}% of the points differ`); await shot('replay');
+
+    // no invented book
+    await pg.evaluate(() => { delete app.flow.heatPanel.measure; }); await post('downloads', { do: 'add', symbol: 'BTCUSDT', days: ['2026-01-06'] }); for (let i = 0; i < 80; i++) { const l = await pg.evaluate(() => fetch('/api/flow/downloads').then(r => r.json())); if (l.jobs.every(j => j.state === 'done')) break; await wait(200); }
+    await pg.evaluate(() => app.flow.replayDay('BTCUSDT', '2026-01-06')); await pg.waitForFunction(() => /not recorded/.test(document.querySelector('.fheatnote.on')?.textContent || '')); ok(await pg.evaluate(() => app.flow.heatPanel.st.last === null && !app.flow.ladderPanel.l), 'a day without a book says so and shows nothing'); await shot('empty');
+
+    // own orders, line and zone on the map
+    await pg.locator('.ftop .seg').getByRole('button', { name: 'Live' }).click(); await pg.waitForFunction(() => app.flow.heatPanel?.st.last && app.flow.acc?.hasBook && app.flow.T); await wait(1500); const box = await pg.locator('.p-heatmap .ftopcv').boundingBox();
+    await pg.keyboard.press('h'); await pg.mouse.click(box.x + 300, box.y + 120); await wait(150); ok(await pg.evaluate(() => app.flow.marks.draw.some(d => d.type === 'hline')), 'line drawn on the map'); await pg.evaluate(() => app.flow.core.ask('trade', { do: 'place', args: [{ side: 1, type: 'market', lots: 50, stop: app.flow.acc.last - 400 }] })); await wait(400); ok(await pg.evaluate(() => app.flow.heatPanel.orders.lines().length >= 2), 'paper position on the map'); await pg.evaluate(() => app.flow.act('flat'));
+    const sp = await pg.evaluate(async () => { const H = app.flow.heatPanel, t = []; for (let i = 0; i < 120; i++) { H.mid += i % 2 ? 6 : -5; H.moved = true; const a = performance.now(); H.render(); t.push(performance.now() - a); } t.sort((x, y) => x - y); return [t[60], t[114]]; }); ok(sp[1] < 16, `one picture: ${sp[0].toFixed(1)} ms, 95% under ${sp[1].toFixed(1)} ms`); await shot('orders');
+  }); X.close(); process.exit();
+})();

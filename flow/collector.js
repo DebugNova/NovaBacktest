@@ -35,7 +35,7 @@ export class Collector extends EventEmitter {
     // Before the 24 hour limit a new connection takes over. Trades overlap and are told apart by their ID.
     if (old && !old.dead) { old.dead = true; setTimeout(() => { old.w.onclose = old.w.onerror = null; try { old.w.close(); } catch {} }, kind === 'trades' ? 3000 : 0); }
   }
-  lost(kind, c) { if (c.dead || this.socks[kind] !== c || !this.running) return; c.dead = true; try { c.w.close(); } catch {} this.reconnects++; this.set(kind, 'reconnecting'); if (kind === 'book') { this.books.gap(this.now() + this.skew); this.sync.reset(); } const ms = Math.min(20000, 400 * 2 ** c.tries++); c.retry = setTimeout(() => this.connect(kind), ms); c.retry.unref?.(); }
+  lost(kind, c) { if (c.dead || this.socks[kind] !== c || !this.running) return; c.dead = true; try { c.w.close(); } catch {} this.reconnects++; this.set(kind, 'reconnecting'); if (kind === 'book') { this.hole(); this.sync.reset(); } const ms = Math.min(20000, 400 * 2 ** c.tries++); c.retry = setTimeout(() => this.connect(kind), ms); c.retry.unref?.(); }
   drop(kind) { const c = this.socks[kind]; if (!c) return; c.dead = true; clearTimeout(c.retry); c.w.onclose = c.w.onerror = c.w.onmessage = null; try { c.w.close(); } catch {} }
   watch() { const t = this.now(); for (const k of ['trades', 'book']) { const c = this.socks[k]; if (!c || c.dead) continue; if (t - c.heard > QUIET[k]) this.lost(k, c); else if (t - c.born > RENEW) this.connect(k); } }
 
@@ -51,7 +51,7 @@ export class Collector extends EventEmitter {
   async closeGap(from, to) {
     if (to - from + 1 > CLOSE_NOW * PAGE) { this.gap = { from, to, at: this.now() }; }
     else {
-      try { for (let id = from; id <= to;) { const rows = await this.ask(`aggTrades?symbol=${this.mk.symbol}&fromId=${id}&limit=${PAGE}`, 20), use = rows.map(r => this.parse(r)).filter(r => r.id >= id && r.id <= to); if (!use.length || !this.running) throw new Error('empty'); for (const r of use) this.take(r); id = use.at(-1).id + 1; } this.gap = null; }
+      try { for (let id = from; id <= to;) { const rows = await this.ask(`aggTrades?symbol=${this.mk.symbol}&fromId=${id}&limit=${PAGE}`, 20, true), use = rows.map(r => this.parse(r)).filter(r => r.id >= id && r.id <= to); if (!use.length || !this.running) throw new Error('empty'); for (const r of use) this.take(r); id = use.at(-1).id + 1; } this.gap = null; }
       catch { this.gap = { from: this.log.lastId + 1, to, at: this.now() }; }
     }
     const h = this.held || []; this.held = null; for (const r of h) this.take(r); this.set('trades', 'live'); this.emit('status', this.status()); if (this.gap) this.fillToday();
@@ -71,11 +71,12 @@ export class Collector extends EventEmitter {
   }
 
   // ---- order book
+  hole() { const t = Math.round(this.now() + this.skew); this.books.gap(t); this.emit('bookgap', t); }
   async loadBook(why) {
-    if (this.loading) return; this.loading = true; if (this.state.book === 'live') this.books.gap(this.now() + this.skew); this.set('book', 'reconnecting'); this.why = why;
+    if (this.loading) return; this.loading = true; if (this.state.book === 'live') this.hole(); this.set('book', 'reconnecting'); this.why = why;
     try {
       for (let i = 0; i < 30 && !this.sync.buf.length && this.running; i++) await new Promise(r => setTimeout(r, 50)); // the changes must already be flowing
-      const s = await this.ask(`depth?symbol=${this.mk.symbol}&limit=1000`, 20); if (!this.running) return; const side = a => a.map(([p, q]) => [toTicks(p, this.mk), toLots(q, this.mk)]);
+      const s = await this.ask(`depth?symbol=${this.mk.symbol}&limit=1000`, 20, true); if (!this.running) return; const side = a => a.map(([p, q]) => [toTicks(p, this.mk), toLots(q, this.mk)]);
       this.loading = false; if (this.sync.snapshot({ id: s.lastUpdateId, bids: side(s.bids), asks: side(s.asks) })) { this.set('book', 'live'); this.books.minute = 0; this.emit('bookreset'); }
     } catch { setTimeout(() => this.running && this.state.book !== 'live' && this.loadBook('Try again'), 3000).unref?.(); } finally { this.loading = false; }
   }

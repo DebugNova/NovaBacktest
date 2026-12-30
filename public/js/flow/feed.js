@@ -31,7 +31,7 @@ export class Feed {
   async live(symbol, back = 1) {
     this.close(); const run = this.run; this.mode = 'live'; this.symbol = symbol; this.back = back; this.wait = []; this.today = null; const es = this.es = new this.Source(`${this.api}live/${symbol}`), on = (k, f) => es.addEventListener(k, e => { if (run === this.run) f(JSON.parse(e.data)); });
     on('hello', d => { this.skew = d.now - this.clock(); this.mk = d.market; this.sink.market?.(d.market); this.reload(run); }); on('status', s => { this.note = s; this.sink.status({ ...s, mode: 'live' }); });
-    on('trades', a => { if (this.wait) this.wait.push(a); else this.take(a); }); on('book', d => this.sink.book({ t: d.t, full: d.full, bids: pairs(d.b), asks: pairs(d.a) }));
+    on('trades', a => { if (this.wait) this.wait.push(a); else this.take(a); }); on('book', d => { if (d.full) return this.sink.book({ t: d.t, full: true, bids: pairs(d.b), asks: pairs(d.a) }); for (const [t, b, a] of d.ev) this.sink.book(b === null ? { t, gap: true } : { t, bids: pairs(b), asks: pairs(a) }); });
     on('filled', d => { clearTimeout(this.reT); const ms = d.done ? 300 : Math.max(500, (this.fills = Math.min(20000, (this.fills || 500) * 2)) - (this.clock() - (this.loaded || 0))); this.reT = setTimeout(() => run === this.run && this.reload(run), ms); });
     es.onerror = () => { if (run === this.run) this.sink.status({ light: 'reconnecting', mode: 'live', note: 'The server window does not answer' }); };
   }
@@ -81,6 +81,8 @@ export class Feed {
   // The recorded book is read in pieces of five minutes.
   async openBook(t) { const d = dayName(dayOf(t)), info = this.list.find(x => x.day === d)?.book; if (!info || t < info.from - CHUNK || t > info.to) { this.bk = null; this.sink.book({ t, none: true, from: info?.from, to: info?.to }); return; } const run = this.run, ev = await this.piece(d, t, t + CHUNK); if (run !== this.run) return; this.bk = { day: d, ev, i: 0, to: t + CHUNK, end: info.to }; const b = this.bk; while (b.i < b.ev.length && b.ev[b.i].t <= t) this.sink.book(b.ev[b.i++]); }
   async piece(d, a, z) { const r = await this.get(`${this.api}book/${this.symbol}/${d}?from=${a}&to=${z}`); return readBook(new Uint8Array(await r.arrayBuffer())); }
+  // The recorded book of a past stretch, over midnight if needed. For the heatmap.
+  async past(a, z) { const out = []; for (let d = dayOf(a); d <= z; d += DAY) { try { out.push(...await this.piece(dayName(d), a, z)); } catch { /* not recorded */ } } let k = 0; for (let i = 0; i < out.length; i++) if (out[i].full && out[i].t <= a) k = i; return out.slice(k).filter(e => e.t <= z); }
   async moreBook() {
     const b = this.bk; if (!b || b.busy) return; if (b.to >= b.end || b.to >= dayMs(b.day) + DAY) { b.to = Infinity; return; } b.busy = true;
     try { const ev = await this.piece(b.day, b.to, b.to + CHUNK), last = b.ev.at(-1)?.t ?? 0; if (this.bk !== b) return; b.ev = b.ev.slice(b.i).concat(ev.filter(e => e.t > last && e.t <= b.to + CHUNK)); b.i = 0; b.to += CHUNK; } finally { b.busy = false; }

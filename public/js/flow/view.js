@@ -16,6 +16,9 @@ import { biasMethods } from './bias.js';
 import { toolMethods } from './toolwin.js';
 import { tradeMethods } from './trading.js';
 import { JournalPage } from './journal.js';
+import { BigStore } from './bigstore.js';
+import { bookMethods } from './bookpanels.js';
+import { autoGroup } from './calc/profiles.js';
 import { price } from './fmt.js';
 import { DAY, dayName, dayMs, dayOf } from './calc/format.js';
 
@@ -33,7 +36,7 @@ class Flow {
     put(this.root, h('div', { class: 'boot' }, icon('indicators', 40), h('p', {}, 'Opening order flow')));
     let saved; try { saved = await api('flow/settings'); } catch (e) { put(this.root, h('div', { class: 'boot' }, h('h1', {}, 'Order flow could not start'), h('p', {}, e.message), h('p', { class: 'dim' }, 'Close the server window, open start.bat again, then reload.'), faceSwitch())); return; }
     if (this.closed) return;
-    this.S = upgrade(saved); if (/^#\//.test(this.app.lastCandles || '')) this.S.candlesAt = this.app.lastCandles; this.S.face = 'flow'; this.zone = zone(this.S.tz); this.core = new Core(); this.connect(); this.build(); this.save(); this.openFeed();
+    this.S = upgrade(saved); if (/^#\//.test(this.app.lastCandles || '')) this.S.candlesAt = this.app.lastCandles; this.S.face = 'flow'; this.zone = zone(this.S.tz); this.core = new Core(); this.big = new BigStore(this.core); this.connect(); this.build(); this.save(); this.openFeed();
     this.listen(window, 'keydown', e => this.key(e)); this.every(250, () => this.tick());
     this.listen(window, 'beforeunload', () => { this.keepTime(); this.flush(true); this.marks.flush(true); this.keepAccount(true); });
   }
@@ -50,7 +53,7 @@ class Flow {
   // ---- data
   connect() {
     const C = this.core; this.T = null;
-    C.on('market', d => { this.market = d.market; this.toolKey0 = null; this.pushTools(); }); C.on('vola', d => this.showVola(d.v)); C.on('account', d => this.onAccount(d)); C.on('undone', d => this.undone(d.t)); C.on('status', d => { this.status = d; this.showLight(); }); C.on('play', d => { this.playing = d.on; this.showPlay(); });
+    C.on('market', d => { this.market = d.market; this.toolKey0 = null; this.pushTools(); }); C.on('vola', d => this.showVola(d.v)); C.on('account', d => this.onAccount(d)); C.on('undone', d => this.undone(d.t)); C.on('profs', d => { const s = d.list.find(x => x.id === 'session'); if (s) this.sessProf = s.f; }); C.on('status', d => { this.status = d; this.showLight(); }); C.on('play', d => { this.playing = d.on; this.showPlay(); });
     C.on('now', d => { this.T = d.t; if (d.price != null && d.price !== this.last) { const up = d.price > (this.last ?? d.price); this.last = d.price; this.el.price.textContent = price(d.price, this.market); this.el.price.className = 'fprice ' + (up ? 'up' : 'dn'); } this.gaps = d.gaps; this.tick(); this.distances(); }); C.on('zones', d => { this.zstates = new Map(d.list.map(x => [x[0], x])); this.lists(); this.chart?.draw(); }); C.on('events', d => d.list.forEach(e => this.event(e))); C.on('reset', () => { this.pushZones(true); this.askDays(); });
   }
   async openFeed(fresh = false) {
@@ -67,6 +70,10 @@ class Flow {
   replayDay(sym, day, t) { const S = this.S; S.market = sym; S.mode = 'replay'; S.replayDay = day; S.replayT = t || null; this.showData(false); this.showJournal(false); this.hidden = false; this.buildTop(); this.openFeed(true); this.save(); }
   async jump(t) { if (this.S.mode !== 'replay' || !this.days) return; const d = dayName(dayOf(t)); if (!this.days.some(x => x.day === d)) return toast('This day is not stored', 'bad'); this.S.replayDay = d; try { await this.core.ask('jump', { t }); this.keepTime(); this.buildBar(); } catch (e) { toast(e.message, 'bad'); } }
   play(on = !this.playing) { if (this.S.mode === 'replay') { this.core.send('play', { on }); if (!on) this.keepTime(); } }
+  // One crosshair for all panels: the same moment and the same price.
+  share(src, m) { for (const p of [this.chart, this.heatPanel]) if (p && p !== src) p.shared(m); }
+  levelsProfile() { return this.sessProf || null; }
+  get watchG() { return autoGroup(this.last || 1); }
   keepTime() { if (this.S.mode === 'replay' && this.T) { this.S.replayT = this.T; this.S.replayDay = dayName(dayOf(this.T)); this.save(); } }
   speed(x) { this.S.speed = x; this.core.send('speed', { x }); this.buildBar(); this.save(); }
   step(dir) { if (this.S.mode === 'replay' && this.T) this.core.ask('step', { id: 'main', dir }).then(() => this.keepTime()); }
@@ -132,7 +139,7 @@ class Flow {
     const d = this.zone.date((this.T || dayMs(this.S.replayDay)) / 1000), a = h('input', { type: 'date', value: d.toISOString().slice(0, 10), 'aria-label': 'Day' }), b = h('input', { type: 'time', step: 1, value: d.toISOString().slice(11, 19), 'aria-label': 'Time', autofocus: true });
     modal('Go to a moment', h('div', { class: 'form' }, field('Day', a), field('Time', b, ZONES.find(z => z[0] === this.S.tz)?.[1])), { width: 380, actions: [['Cancel', null], ['Go', () => { const t = Date.parse(`${a.value}T${b.value}Z`); if (isNaN(t)) { toast('Choose a day and a time', 'bad'); return false; } this.jump(this.zone.toUtc(t / 1000) * 1000); }, 'primary']] });
   }
-  go(id) { if (id === this.S.ws) return; this.S.ws = id; this.buildTop(); this.ws.open(id); this.askDays(); this.lists(); this.save(); }
+  go(id) { if (id === this.S.ws) return; this.S.ws = id; this.buildTop(); this.ws.open(id); this.askDays(); if (id !== 'execution') { this.core.send('profs', { list: [{ id: 'session', kind: 'session', session: this.S.prof.session }, { id: 'previous', kind: 'previous', session: this.S.prof.session }], set: { group: this.S.prof.group, share: this.S.prof.share } }); } this.lists(); this.save(); }
   setMode(v) { this.keepTime(); this.S.mode = v; this.openFeed(); anim(this.el.bar, [{ opacity: 0.2 }, { opacity: 1 }], 170); this.save(); }
   now() { return this.scrubbing ? dayMs(this.S.replayDay) + this.scrub.value * 60000 : this.S.mode === 'replay' ? this.T || (this.S.replayT ?? null) : this.T || Date.now(); }
   tick() {
@@ -150,7 +157,7 @@ class Flow {
     const K = [['Alt+O', 'Candles or order flow'], ['1 2 3', 'Bias, Execution, Liquidity'], ['Space', 'Play or pause the replay'], ['Left, Right', 'One step back or forward'], ['Plus, minus', 'Faster or slower'], ['G', 'Go to a moment'], ['Shift+B, Shift+S', 'Buy or sell on paper'], ['Shift+E, H, X', 'Break even, close half, close all'], ['Shift+C', 'Cancel all orders'], ['J', 'Journal and reports'], ['D', 'Market data'], ['H R T B M', 'Line, ray, trend line, box, measure'], ['V Z', 'Fixed profile, zone'], ['C', 'Hide or show the candles'], ['I', 'Order flow tools'], ['Del', 'Delete the chosen drawing'], ['End', 'Back to the newest candle'], ['Double-click a panel head', 'Enlarge a panel, or go back'], ['Drag a panel head', 'Swap two panels'], ['Escape', 'Back to all panels'], ['?', 'This list']];
     modal('Keyboard shortcuts', h('dl', { class: 'fkeylist' }, K.map(([k, t]) => h('div', {}, h('dt', {}, h('kbd', {}, k)), h('dd', {}, t)))), { width: 480 });
   }
-  toolKey(k) { const t = { h: 'hline', r: 'ray', t: 'trend', b: 'box', m: 'measure', v: 'prof', z: 'zone' }[k]; if (k === 'c' && this.chartPanel) { this.chartPanel.toggleCandles(); return true; } if (k === 'i' && this.chartPanel) { this.openTools(); return true; } if (!t || !this.chart) return false; this.setTool(this.tool === t ? 'cursor' : t); return true; }
+  toolKey(k) { const t = { h: 'hline', r: 'ray', t: 'trend', b: 'box', m: 'measure', v: 'prof', z: 'zone' }[k]; if (k === 'c' && this.chartPanel) { this.chartPanel.toggleCandles(); return true; } if (k === 'i' && this.chartPanel) { this.openTools(); return true; } if (!t || !this.chart && !(this.heatPanel && ['hline', 'ray', 'zone'].includes(t))) return false; this.setTool(this.tool === t ? 'cursor' : t); return true; }
   key(e) {
     if (e.defaultPrevented || document.querySelector('.scrim') || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return; if (document.querySelector('.menu')) { if (e.key === 'Escape') closeMenu(); return; }
     if ((e.ctrlKey || e.metaKey) && !this.data) { if (/^[zy]$/i.test(e.key)) { e.preventDefault(); /y/i.test(e.key) || e.shiftKey ? this.marks.redo() : this.marks.undo(); } return; }
@@ -158,10 +165,10 @@ class Flow {
     const k = e.key, S = this.S, at = SPEEDS.indexOf(S.speed); if (this.data) { if (k === 'Escape' || k === 'd') this.showData(false); return; } if (this.journalPage) { if (k === 'Escape' || k === 'j') this.showJournal(false); return; }
     const T = e.shiftKey && { b: () => this.submit(1), s: () => this.submit(-1), e: () => this.act('breakEven'), h: () => this.act('close', 0.5), x: () => this.act('close', 1), c: () => this.act('cancel', null) }[k.toLowerCase()]; if (T) { e.preventDefault(); return T(); } if (k === 'j') return this.showJournal(true);
     if (k === ' ') { e.preventDefault(); document.activeElement?.blur(); this.play(); } else if (k === 'ArrowRight' || k === 'ArrowLeft') { e.preventDefault(); this.step(k === 'ArrowRight' ? 1 : -1); } else if (k === 'g' && S.mode === 'replay') { e.preventDefault(); this.askTime(); } else if (k === 'd') this.showData(true);
-    else if ((k === 'Delete' || k === 'Backspace') && this.marks.sel) { e.preventDefault(); this.marks.remove(this.marks.sel); } else if (k === 'End') this.chart?.toLast(); else if (this.toolKey(k)) e.preventDefault();
+    else if (k === 'End' && this.heatPanel) this.heatPanel.toLast(); else if ((k === 'Delete' || k === 'Backspace') && this.marks.sel) { e.preventDefault(); this.marks.remove(this.marks.sel); } else if (k === 'End') this.chart?.toLast(); else if (this.toolKey(k)) e.preventDefault();
     else if ((k === '+' || k === '-') && SPEEDS[at + (k === '+' ? 1 : -1)]) this.speed(SPEEDS[at + (k === '+' ? 1 : -1)]);
     else if (/^[1-9]$/.test(e.key) && ids[e.key - 1]) { e.preventDefault(); this.go(ids[e.key - 1]); }
     else if (e.key === 'Escape' && (this.tool !== 'cursor' || this.marks.sel || this.chartPanel?.draw.cancel())) { this.marks.sel = null; this.setTool('cursor'); } else if (e.key === 'Escape' && this.ws.L.max) this.ws.enlarge(); else if (e.key === '?') this.openKeys();
   }
 }
-Object.assign(Flow.prototype, zoneMethods, biasMethods, toolMethods, tradeMethods);
+Object.assign(Flow.prototype, zoneMethods, biasMethods, toolMethods, tradeMethods, bookMethods);

@@ -9,16 +9,17 @@ import { HINTS } from './tooldefs.js';
 
 export class ToolLayer {
   constructor(flow, ch) {
-    this.flow = flow; this.ch = ch; this.t = null; this.ivb = []; this.big = { n: 0, a: new Float64Array(8192) }; this.card = h('div', { class: 'ftip fcardtip' }); ch.host.append(this.card); const core = flow.core; ch.layers.splice(1, 0, this.under = { under: true, draw: (c, g, a, b) => this.below(g, a, b) }); ch.layers.push(this);
-    this.offs = [core.on('tools', d => { if (d.id === ch.id) { this.t = d; ch.draw(); } }), core.on('ivb', d => { this.ivb = d.list; flow.onlevels?.(); ch.draw(); }), core.on('reset', () => { this.big.n = 0; this.t = null; }), core.on('big', d => this.take(d))];
+    this.flow = flow; this.ch = ch; this.t = null; this.ivb = []; this.big = flow.big; this.card = h('div', { class: 'ftip fcardtip' }); ch.host.append(this.card); const core = flow.core; ch.layers.splice(1, 0, this.under = { under: true, draw: (c, g, a, b) => this.below(g, a, b) }); ch.layers.push(this);
+    this.offs = [core.on('tools', d => { if (d.id === ch.id) { this.t = d; ch.draw(); } }), core.on('ivb', d => { this.ivb = d.list; flow.onlevels?.(); ch.draw(); }), core.on('reset', () => { this.t = null; }), flow.big.on((from, d) => this.news(from, d))];
   }
   destroy() { this.offs.forEach(f => f()); }
   get S() { return this.flow.S.tools; }
-  take(d) { const B = this.big; if (d.first) B.n = 0; const n = d.a.length; while ((B.n * 8) + n > B.a.length) { const x = new Float64Array(B.a.length * 2); x.set(B.a); B.a = x; } B.a.set(d.a, B.n * 8); const from = B.n; B.n += n / 8; B.auto = d.auto; B.from = d.from; B.qs = d.qs; if (!d.first && this.S.big.alarm) for (let i = from; i < B.n; i++) if (B.a[i * 8 + 2] >= this.filter()) { const p = Math.round(B.a[i * 8 + 1]), z = this.flow.marks.zones.find(q => p >= q.lo && p <= q.hi && this.flow.zoneState(q.id) !== 'used'); if (z && this.flow.T - B.a[i * 8] < 5000) this.flow.alarm(`Big ${B.a[i * 8 + 3] > 0 ? 'buy' : 'sell'} of ${short(B.a[i * 8 + 2] * this.ch.m.step)} in your zone at ${this.flow.P(p)}`, { t: B.a[i * 8] }); } if (n) this.ch.draw(); this.onauto?.(); }
+  // A sound for a big trade inside one of the own zones.
+  news(from, d) { const B = this.big; if (this.S.big.alarm) for (let i = from; i < B.n; i++) if (B.a[i * 8 + 2] >= this.filter()) { const p = Math.round(B.a[i * 8 + 1]), z = this.flow.marks.zones.find(q => p >= q.lo && p <= q.hi && this.flow.zoneState(q.id) !== 'used'); if (z && this.flow.T - B.a[i * 8] < 5000) this.flow.alarm(`Big ${B.a[i * 8 + 3] > 0 ? 'buy' : 'sell'} of ${short(B.a[i * 8 + 2] * this.ch.m.step)} in your zone at ${this.flow.P(p)}`, { t: B.a[i * 8] }); } if (d.a.length) this.ch.draw(); this.onauto?.(); }
   key() { const c = this.ch.cfg; return `${this.flow.S.market}:${c.kind}${c.size}`; }
   filter() { return this.S.big.sizes[this.key()] || this.big.auto || Infinity; }
   bubble(i) { const a = this.big.a, k = i * 8; return { t: a[k], price: a[k + 1], size: a[k + 2], side: a[k + 3], n: a[k + 4], first: a[k + 5], last: a[k + 6], t1: a[k + 7] }; }
-  lower(t) { let lo = 0, hi = this.big.n; while (lo < hi) { const m = (lo + hi) >> 1; if (this.big.a[m * 8] < t) lo = m + 1; else hi = m; } return lo; }
+  lower(t) { return this.big.lower(t); }
   below(g, a, b) { for (const k of this.S.order) if (this.S[k]?.on) { if (k === 'effort') this.effort(g, a, b); else if (k === 'imb') this.imb(g, a, b); else if (k === 'vwap') this.vwap(g, a, b); else if (k === 'ivb') this.ranges(g, a, b); } this.anchors(g, a, b); }
   draw(ch, g, a, b) { for (const k of this.S.order) if (this.S[k]?.on) { if (k === 'framing') this.framing(g, a, b); else if (k === 'big') this.bubbles(g, a, b); else if (k === 'hints') this.hints(g, a, b); } }
 

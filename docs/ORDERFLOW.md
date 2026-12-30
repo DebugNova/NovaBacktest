@@ -40,6 +40,15 @@ Tools read on from where they stopped (`update(tape)`), so a new trade never rec
 - `tooldefs.js`: names and settings of the tools. A new tool needs an entry there, a part in `ChartTools.update()`, a drawing in `toollayer.js` and its settings in `toolwin.js`.
 - The automatic filter for big trades is a share of all joined trades of the stored day before. It never uses later trades.
 
+## Heatmap
+
+- `calc/heat.js`: `Heat` turns book changes into columns at full quarters of a second, the same way live and in replay. `HeatStore` keeps three levels of detail in rings of fixed size, so memory does not grow.
+- `heatview.js`: WebGL for the sizes, a 2D canvas for the rest. Only new columns go to the graphics card. Time is passed relative to a base, because the card is not exact with large numbers.
+- `calc/bookwatch.js`: walls, reloads, possible spoofs, flips, iceberg guesses. `WATCH` holds the start values.
+- `bookpanels.js`: ladder, list of trades, CVD and volume.
+- The heatmap costs nothing when it is not on the screen: the worker builds it only while the panel is open, starting with the recorded past.
+- `node tools/flow/long-run.cjs <port> <minutes> <log file>` watches memory and speed for a long time.
+
 ## Paper trading
 
 - `calc/broker.js`: the engine, runs in the worker next to the calculations. Rules are at the top of the file. Every change makes a snapshot; `rewind(t)` goes back to it. Trades are told apart by their ID (`run()`), so reading the day again never fills an order twice.

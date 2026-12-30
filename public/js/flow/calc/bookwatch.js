@@ -7,7 +7,7 @@ export function sweep(book, side, size, limit = null) {
   const rows = side > 0 ? book.asks : book.bids, fills = []; let p = side > 0 ? book.best()[1] : book.best()[0], left = size; if (!isFinite(p)) return { fills, left }; const ps = [];
   if (rows.get(p) >= size) ps.push(p); else ps.push(...[...rows.keys()].sort((a, b) => (a - b) * side)); for (p of ps) { if (left <= 0 || limit !== null && (p - limit) * side > 0) break; const q = Math.min(left, rows.get(p)); fills.push([p, q]); left -= q; } return { fills, left };
 }
-export const WATCH = { group: 10, window: 40, wall: 5, hold: 30, within: 5, stay: 3, near: 5, eaten: 0.5, ice: 3, iceQuiet: 10, big: 0 };
+export const WATCH = { group: 10, window: 40, wall: 5, hold: 30, within: 5, stay: 3, reach: 12, near: 5, eaten: 0.5, ice: 3, iceQuiet: 10, big: 0 };
 // Follows the book over time. book() after every change, trade() for every trade, look() about four times a second. New marks are in `marks`.
 export class BookWatch {
   constructor(set = {}) { this.set = { ...WATCH, ...set }; this.reset(); }
@@ -27,7 +27,7 @@ export class BookWatch {
     for (const [side, rows] of [[1, G.b], [-1, G.a]]) for (const [k, s] of rows) {
       if (s < need) continue; const id = side + ':' + k; let w = this.wall.get(id); if (!w) { this.wall.set(id, w = { side, k, since: t, max: s, size: s, told: false, fresh: t - this.push[side] <= S.within * 1000 }); w.flip = this.gone.find(x => x.k === k && x.side === -side && t - x.t <= S.within * 1000); }
       w.size = s; w.seen = t; if (s > w.max) w.max = s; const age = t - w.since, price = k * S.group;
-      if (w.flip && !w.flipped && age >= S.stay * 1000) { w.flipped = true; w.reload = true; this.mark('flip', side, price, t, s, { since: w.since }); } else if (w.fresh && !w.reload && age >= S.stay * 1000) { w.reload = true; this.mark('reload', side, price, t, s, { since: w.since }); }
+      if (w.flip && !w.flipped && age >= S.stay * 1000) { w.flipped = true; w.reload = true; this.mark('flip', side, price, t, s, { since: w.since }); } else if (w.fresh && !w.reload && age >= S.stay * 1000 && age <= (S.within + S.stay) * 1000 && Math.abs(k - mid) <= S.reach) { w.reload = true; this.mark('reload', side, price, t, s, { since: w.since }); }
       if (!w.told && age >= S.hold * 1000) { w.told = true; this.mark('wall', side, price, t, s, { since: w.since }); }
     }
     for (const [id, w] of this.wall) { const rows = w.side > 0 ? G.b : G.a, s = rows.get(w.k) || 0; if (s >= need * 0.5 && w.seen >= t - 1000) continue; if (s >= need * 0.5) { w.seen = t; continue; } this.wall.delete(id); const dist = Math.abs(w.k - mid), price = w.k * S.group; if (dist > S.window - 1) continue;

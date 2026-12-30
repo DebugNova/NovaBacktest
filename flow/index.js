@@ -5,18 +5,21 @@ import { DIR, OFFLINE } from './config.js';
 import { market, markets } from './markets.js';
 import { Collector } from './collector.js';
 import { Downloads } from './history.js';
-import { dayInfo, folder, tradeFile, writeSafe, readDay } from './tradelog.js';
+import { dayInfo, folder, tradeFile, writeSafe } from './tradelog.js';
 import { bookFile, bookInfo, readRange } from './booklog.js';
 import { dayName } from '../public/js/flow/calc/format.js';
-import { digest } from '../public/js/flow/calc/digest.js';
+import { Worker } from 'node:worker_threads';
 
 export const VERSION = 2;
 const send = (res, code, body) => { res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(body)); };
+// One day after the other, each in its own thread.
+let line = Promise.resolve(); const running = new Map();
+const makeDigest = (symbol, day, file) => { const k = symbol + day; if (!running.has(k)) { const p = line.then(() => new Promise((ok, bad) => { const w = new Worker(new URL('./digest-worker.js', import.meta.url), { workerData: { symbol, day } }); w.once('message', v => { writeSafe(file, v); ok(); }); w.once('error', bad); w.once('exit', c => c && bad(new Error('The day could not be summed up'))); })).finally(() => running.delete(k)); running.set(k, p); line = p.catch(() => {}); } return running.get(k); };
 const okDay = d => /^\d{4}-\d\d-\d\d$/.test(d || '') && !isNaN(Date.parse(d)), PACKET = 70, MINFREE = 5e9;
 
 // user: folder of the owner's settings. The other helpers belong to server.js, so files are written the same safe way.
 export function flowApi({ user, saveAtomic, loadJson, readBody }) {
-  const dir = path.join(user, 'flow'), settings = path.join(dir, 'settings.json'), recFile = path.join(DIR, 'recorder.json'), live = new Map(), downloads = new Downloads(); let lowDisk = false;
+  const dir = path.join(user, 'flow'), settings = path.join(dir, 'settings.json'), recFile = path.join(DIR, 'recorder.json'), live = new Map(), downloads = new Downloads(); let lowDisk = false; downloads.ondone = (s, d) => makeDigest(s, d, path.join(folder(s, 'digest'), d + '.bin')).catch(() => {});
   let rec = { v: 1, markets: ['BTCUSDT', 'ETHUSDT'], record: [], bookDays: 0 }; try { rec = { ...rec, ...JSON.parse(fs.readFileSync(recFile, 'utf8')) }; } catch { /* first start */ }
   const saveRec = () => writeSafe(recFile, JSON.stringify(rec));
   const collector = async symbol => { let c = live.get(symbol); if (!c) { const mk = await market(symbol); c = live.get(symbol); if (!c) { c = new Collector(mk, { record: () => !lowDisk && rec.record.includes(symbol) }); live.set(symbol, c); c.start(); c.once('trade', () => setTimeout(() => c.fillToday(), 1500)); c.on('day', () => c.fillToday()); } } return c; };
@@ -26,16 +29,18 @@ export function flowApi({ user, saveAtomic, loadJson, readBody }) {
   function tidy() { try { const s = fs.statfsSync(fs.existsSync(DIR) ? DIR : path.parse(DIR).root); lowDisk = s.bavail * s.bsize < MINFREE; } catch { /* unknown */ } if (rec.bookDays > 0) { const old = dayName(Date.now() - rec.bookDays * 864e5); for (const m of rec.markets) for (const d of names(m, 'book')) if (d < old) fs.unlinkSync(bookFile(m, d)); } }
   const space = () => { let trades = 0, book = 0; const free = (() => { try { const s = fs.statfsSync(DIR); return s.bavail * s.bsize; } catch { return null; } })(); if (fs.existsSync(DIR)) for (const m of fs.readdirSync(DIR)) for (const [k, add] of [['trades', n => { trades += n; }], ['book', n => { book += n; }]]) { const d = path.join(DIR, m, k); if (fs.existsSync(d)) for (const f of fs.readdirSync(d)) add(fs.statSync(path.join(d, f)).size); } return { trades, book, free, lowDisk, dir: DIR }; };
 
+  // A slow browser gets the book changes of a while as one change. A gap stays a gap.
+  const join = ev => { const out = []; let b = new Map(), a = new Map(), t = 0; const put = () => { if (t) out.push([t, [...b].flat(), [...a].flat()]); b = new Map(); a = new Map(); t = 0; }; for (const e of ev) { if (e[1] === null) { put(); out.push(e); continue; } t = e[0]; for (let i = 0; i < e[1].length; i += 2) b.set(e[1][i], e[1][i + 1]); for (let i = 0; i < e[2].length; i += 2) a.set(e[2][i], e[2][i + 1]); } put(); return out; };
   // Live events. Packets go out every 70 ms; if the browser is slow they grow, and no trade is ever left out.
   async function stream(req, res, symbol) {
     if (!OFFLINE && !rec.record.includes(symbol)) { if (!rec.markets.includes(symbol)) rec.markets.push(symbol); if (rec.off?.includes(symbol) !== true) rec.record.push(symbol); saveRec(); }
     let c; try { c = await collector(symbol); } catch (e) { res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' }); res.write(`event: status\ndata: ${JSON.stringify({ light: OFFLINE ? 'offline' : 'reconnecting', note: e.message })}\n\nretry: 3000\n\n`); return res.end(); }
-    res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' }); let t = [], b = new Map(), a = new Map(), bt = 0, slow = false; const out = [];
-    const say = (name, d) => { out.push(`event: ${name}\ndata: ${JSON.stringify(d)}\n\n`); }, full = () => { b.clear(); a.clear(); if (c.sync.state === 'live') say('book', { full: true, t: c.now() + c.skew, b: [...c.sync.book.bids].flat(), a: [...c.sync.book.asks].flat() }); };
-    const on = { trade: x => t.push(x.id, x.t, x.price, x.side * x.lots), book: e => { for (const [p, s] of e.bids) b.set(p, s); for (const [p, s] of e.asks) a.set(p, s); bt = e.t; }, bookreset: full, status: s => say('status', s), filled: s => say('filled', s) };
+    res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' }); let t = [], ev = [], slow = false; const out = [];
+    const say = (name, d) => { out.push(`event: ${name}\ndata: ${JSON.stringify(d)}\n\n`); }, full = () => { ev = []; if (c.sync.state === 'live') say('book', { full: true, t: c.now() + c.skew, b: [...c.sync.book.bids].flat(), a: [...c.sync.book.asks].flat() }); };
+    const on = { trade: x => t.push(x.id, x.t, x.price, x.side * x.lots), book: e => { ev.push([e.t, e.bids.flat(), e.asks.flat()]); if (ev.length > 600) ev = join(ev); }, bookgap: g => { ev.push([g, null]); }, bookreset: full, status: s => say('status', s), filled: s => say('filled', s) };
     say('hello', { symbol, market: c.mk, now: c.now() + c.skew }); say('status', c.status()); full(); for (const [k, f] of Object.entries(on)) c.on(k, f); let beat = 0;
     const timer = setInterval(() => {
-      if (slow) return; if (t.length) { say('trades', t); t = []; } if (b.size || a.size) { say('book', { t: bt, b: [...b].flat(), a: [...a].flat() }); b.clear(); a.clear(); } if (++beat % 70 === 0) say('status', c.status());
+      if (slow) return; if (t.length) { say('trades', t); t = []; } if (ev.length) { say('book', { ev }); ev = []; } if (++beat % 70 === 0) say('status', c.status());
       if (out.length) { slow = !res.write(out.join('')); out.length = 0; }
     }, PACKET); res.on('drain', () => { slow = false; });
     res.on('close', () => { clearInterval(timer); for (const [k, f] of Object.entries(on)) c.off(k, f); });
@@ -69,7 +74,7 @@ export function flowApi({ user, saveAtomic, loadJson, readBody }) {
     if ((name === 'trades' || name === 'book' || name === 'forget' || name === 'digest') && !(/^[A-Z0-9]{5,20}$/.test(a || '') && okDay(b))) return send(res, 400, { error: 'Bad market or day' });
     if (name === 'trades') { live.get(a)?.log.flush(); const f = tradeFile(a, b); if (!fs.existsSync(f)) return send(res, 404, { error: 'This day is not stored' }); const size = fs.statSync(f).size; res.writeHead(200, { 'content-type': 'application/octet-stream', 'content-length': size, 'cache-control': 'no-store' }); return fs.createReadStream(f, { end: size - 1, highWaterMark: 1 << 20 }).pipe(res); }
     if (name === 'digest') { // kept next to the day and made again when the day has changed
-      const f = tradeFile(a, b), d = path.join(folder(a, 'digest'), b + '.bin'); if (!fs.existsSync(f)) return send(res, 404, { error: 'This day is not stored' }); if (!fs.existsSync(d) || fs.statSync(d).mtimeMs < fs.statSync(f).mtimeMs) writeSafe(d, digest(readDay(a, b)));
+      const f = tradeFile(a, b), d = path.join(folder(a, 'digest'), b + '.bin'); if (!fs.existsSync(f)) return send(res, 404, { error: 'This day is not stored' }); if (!fs.existsSync(d) || fs.statSync(d).mtimeMs < fs.statSync(f).mtimeMs) await makeDigest(a, b, d);
       const size = fs.statSync(d).size; res.writeHead(200, { 'content-type': 'application/octet-stream', 'content-length': size, 'cache-control': 'no-store' }); return fs.createReadStream(d).pipe(res);
     }
     if (name === 'book') { live.get(a)?.books.flush(); const out = readRange(a, b, +q.get('from') || 0, +q.get('to') || 9e15); res.writeHead(200, { 'content-type': 'application/octet-stream', 'content-length': out.length, 'cache-control': 'no-store' }); return res.end(out); }

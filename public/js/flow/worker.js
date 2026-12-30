@@ -3,12 +3,16 @@ import { Feed } from './feed.js';
 import { Desk } from './calc/desk.js';
 import { readDigest, QS } from './calc/digest.js';
 import { Broker } from './calc/broker.js';
+import { Heat, ladder } from './calc/heat.js';
+import { autoGroup } from './calc/profiles.js';
+import { pressure } from './calc/bookwatch.js';
+import { TMASK, SELL } from './calc/format.js';
 import { ChartTools, bigFilter, openings, volatility, ivbStats, DEF } from './calc/tools.js';
 
-const desk = new Desk(), foot = new Map(), say = (k, d = {}, t) => postMessage({ k, ...d }, t || []); let dirty = false, gen = 0, all = true, profs = [], profSet = { group: 0, share: 0.7 }, profAt = 0, profAsk = true, daysQ = null, daysAt = 0, digests = null, toolSet = structuredClone(DEF), tools = new Map(), bigN = 0, bigGen = -1, slowAt = 0, ivbKey = '', broker = null, freshRun = false, accAt = 0;
+const desk = new Desk(), foot = new Map(), say = (k, d = {}, t) => postMessage({ k, ...d }, t || []); let dirty = false, gen = 0, all = true, profs = [], profSet = { group: 0, share: 0.7 }, profAt = 0, profAsk = true, daysQ = null, daysAt = 0, digests = null, toolSet = structuredClone(DEF), tools = new Map(), bigN = 0, bigGen = -1, slowAt = 0, ivbKey = '', broker = null, freshRun = false, accAt = 0, heat = null, heatSet = null, heatRun = 0, heatWait = null, dom = null, domAt = 0, tape = null, tapeI = 0;
 const buffers = p => { const out = []; const go = v => { if (ArrayBuffer.isView(v)) out.push(v.buffer); else if (v && typeof v === 'object') for (const x of Object.values(v)) go(x); }; go(p); return out; };
 const sink = {
-  reset(i) { desk.reset(i); if (broker && i.mode === 'replay') { if (freshRun) broker.fresh(i.t); else { const n = broker.rewind(i.t); if (n) say('undone', { n, t: i.t }); } freshRun = false; } gen++; all = true; profAsk = true; daysAt = 0; loadDigests(i); say('reset', { info: i, gen }); }, market: m => { desk.market = m; say('market', { market: m }); }, trades(f, a, b, past) { desk.trades(f, a, b, past); if (broker) { broker.book = desk.hasBook && !past ? desk.book : null; broker.run(f, a, b); } dirty = true; }, book(e) { desk.onBook(e); dirty = true; }, time(t) { desk.time(t); if (broker && t > broker.t) broker.t = t; dirty = true; }, status: s => say('status', s), play: on => say('play', { on }),
+  reset(i) { desk.reset(i); if (broker && i.mode === 'replay') { if (freshRun) broker.fresh(i.t); else { const n = broker.rewind(i.t); if (n) say('undone', { n, t: i.t }); } freshRun = false; } tapeI = -1; if (i.mode === 'replay' || i.symbol !== heatOf) { heat = null; if (heatSet) heatSoon = true; } gen++; all = true; profAsk = true; daysAt = 0; loadDigests(i); say('reset', { info: i, gen }); },  market: m => { desk.market = m; say('market', { market: m }); }, trades(f, a, b, past) { desk.trades(f, a, b, past); if (broker) { broker.book = desk.hasBook && !past ? desk.book : null; broker.run(f, a, b); } if (!past && heat) for (let i = a, k = a * 4; i < b; i++, k += 4) heat.trade(f.day + (f.rows[k + 1] & TMASK), f.rows[k + 2], f.rows[k + 3], f.rows[k + 1] >= SELL ? -1 : 1); dirty = true; }, book(e) { desk.onBook(e); if (heatWait) heatWait.push(e); else heat?.event(e); dirty = true; }, time(t) { desk.time(t); if (heatSoon) { heatSoon = false; startHeat(); } if (broker && t > broker.t) broker.t = t; dirty = true; }, status: s => say('status', s), play: on => say('play', { on }),
 };
 const feed = new Feed(sink);
 // The short form of all stored days, for profiles of many days. Only days before the first loaded one are needed.
@@ -26,15 +30,28 @@ function extras() {
 function sendAccount(force) {
   if (!broker) return; broker.book = desk.hasBook ? desk.book : null; const e = broker.events; broker.events = []; const v = broker.view(), now = performance.now(); if (e.length || broker.changed || force) { broker.changed = false; say('account', { v, state: structuredClone(broker.toJSON()), events: structuredClone(e) }); accAt = now; } else if (now - accAt > 90) { accAt = now; say('account', { v: structuredClone(v) }); }
 }
+// The heatmap: first what was recorded before now, then every new change. Off when nobody looks at it.
+let heatOf = null, heatSoon = false;
+function sendHeat(first) { if (!heat) return; const [cols, marks] = heat.take(); if (!cols.length && !marks.length && !first) return; say('heat', { first: !!first, cols, marks, g: heat.g }, cols.filter(c => c.rows).map(c => c.rows.buffer)); }
+async function startHeat() {
+  const run = ++heatRun, s = heatSet; heat = null; heatWait = null; if (!s || !desk.tape.n || !desk.t) { heatSoon = !!s; return; } heatOf = desk.info.symbol; const auto = autoGroup(desk.tape.price(desk.tape.n - 1)), g = Math.max(1, Math.round(auto / 5)), h = new Heat({ group: g, watch: { ...s.watch, group: auto, big: bigFilter(desk, 0.999).size || 0 } }), now = desk.t; heatWait = []; const T = desk.tape;
+  try {
+    say('heat', { first: true, cols: [], marks: [], g }); const from = now - s.back * 60000; for (let a = from; a < now; a += 300000) { const z = Math.min(now, a + 300000), ev = await feed.past(h.on ? a + 1 : a, z); if (run !== heatRun) return; let i = T.find(a); const end = T.find(z + 1); for (const e of ev) { if (e.t < h.t || e.t > z) continue; for (; i < end; i++) { const x = T.at(i); if (x.t > e.t) break; h.trade(x.t, x.price, x.size, x.side); } h.event(e); } heat = h; sendHeat(); heat = null; }
+  } catch (e) { console.error(e); } if (run !== heatRun) return; const w = heatWait; heatWait = null; for (const e of w) if (e.full || e.t > h.t) h.event(e); if (!h.on && desk.hasBook) h.event({ t: Math.max(h.t, desk.bookT || now), full: true, bids: [...desk.book.bids], asks: [...desk.book.asks] }); heat = h; dirty = true; say('heatready', { on: h.on });
+}
+function sendBook() {
+  const now = performance.now(); if (dom && now - domAt > 90) { domAt = now; const l = desk.hasBook ? ladder(desk.book, dom.g, dom.n) : null; if (l) { const T = desk.tape, N = l.bid.length; l.tb = new Float64Array(N); l.ts = new Float64Array(N); for (const [f, i, j] of T.segs(T.find(desk.t - dom.secs * 1000))) for (let k = i * 4; k < j * 4; k += 4) { const r = Math.floor(f.rows[k + 2] / l.g) - l.lo; if (r >= 0 && r < N) (f.rows[k + 1] >= SELL ? l.ts : l.tb)[r] += f.rows[k + 3]; } l.press = pressure(desk.book, dom.press * dom.g); l.t = desk.bookT; } say('dom', { l }); }
+  if (tape && desk.tape.n) { const T = desk.tape, out = []; let i = tapeI; const first = i < 0; if (first) { i = T.n; let n = 0; for (let k = T.n - 1; k >= 0 && n < 200 && k > T.n - 400000; k--) { const x = T.at(k); if (x.size >= tape.min) { n++; i = k; } } } for (; i < T.n && out.length < 1200; i++) { const x = T.at(i); if (x.size >= tape.min) out.push(x.t, x.price, x.size, x.side); } tapeI = i; if (out.length || first) say('tape', { first, a: out }); }
+}
 // Tools on finished candles, big trades and the opening range.
 function sendTools() {
   for (const [id, c] of desk.charts) { let t = tools.get(id); if (!t || t.bars !== c.bars || t.cvd !== c.cvd || t.gen !== gen || t.set !== toolSet) { t = new ChartTools(desk, c, toolSet); t.gen = gen; tools.set(id, t); } const v = t.update(); if (v) say('tools', { id, ...v }, [v.poc.buffer, v.val.buffer, v.vah.buffer]); }
-  // Big trades: everything above the 98% line is kept on the page, so the filter can be moved without waiting.
-  const L = desk.big.list; if (bigGen !== gen) { bigGen = gen; bigN = 0; } const now = performance.now(), slow = now - slowAt > 900; if (slow) slowAt = now; if (bigN < L.length || slow) { const f = bigFilter(desk, toolSet.pct), k = f.from === null ? 0 : bigFilter(desk, 0.98).size, out = []; if (f.from !== null || L.length > 3000) { for (let i = bigN; i < L.length; i++) { const x = L[i]; if (x.size >= k) out.push(x.t, x.price, x.size, x.side, x.n, x.first, x.last, x.t1); } const from = bigN; bigN = L.length; const a = Float64Array.from(out); say('big', { first: from === 0, a, auto: f.size, from: f.from, qs: QS.map(q => bigFilter(desk, q).size) }, [a.buffer]); } }
+  // Big trades: everything above the 95% line is kept on the page, so the filter can be moved without waiting.
+  const L = desk.big.list; if (bigGen !== gen) { bigGen = gen; bigN = 0; } const now = performance.now(), slow = now - slowAt > 900; if (slow) slowAt = now; if (bigN < L.length || slow) { const f = bigFilter(desk, toolSet.pct), k = f.from === null ? 0 : bigFilter(desk, 0.95).size, out = []; if (f.from !== null || L.length > 3000) { for (let i = bigN; i < L.length; i++) { const x = L[i]; if (x.size >= k) out.push(x.t, x.price, x.size, x.side, x.n, x.first, x.last, x.t1); } const from = bigN; bigN = L.length; const a = Float64Array.from(out); say('big', { first: from === 0, a, auto: f.size, from: f.from, qs: QS.map(q => bigFilter(desk, q).size) }, [a.buffer]); } }
   const o = openings(desk, toolSet.ivb), key = JSON.stringify(o); if (key !== ivbKey) { ivbKey = key; say('ivb', { list: o }); } if (slow) say('vola', { v: volatility(desk) });
 }
 function send() {
-  dirty = false; const T = desk.tape; for (const [id, c] of desk.charts) { const p = c.packet(desk.t, all); p.id = id; p.gen = gen; const g = foot.get(id); if (g && p.n) p.cells = c.cells(p.first ? p.n - 1 : p.from, p.n, g); say('bars', p, buffers(p)); } all = false; sendTools(); sendAccount();
+  dirty = false; const T = desk.tape; for (const [id, c] of desk.charts) { const p = c.packet(desk.t, all); p.id = id; p.gen = gen; const g = foot.get(id); if (g && p.n) p.cells = c.cells(p.first ? p.n - 1 : p.from, p.n, g); say('bars', p, buffers(p)); } all = false; sendTools(); sendAccount(); sendHeat(); sendBook();
   say('now', { t: desk.t, n: T.n, price: T.n ? T.price(T.n - 1) : null, gaps: desk.gaps.slice(-50) }); extras();
 }
 setInterval(() => { if (dirty) send(); }, 30);
@@ -53,6 +70,7 @@ const DO = {
   rezone: d => { const w = desk.watch, z = d.zones; w.set(z, d.alerts); const fresh = [...z, ...d.alerts].filter(x => !w.get(x.id)); if (fresh.length && desk.tape.n) { const from = desk.tape.find(Math.min(...fresh.map(x => x.t))), last = w.last, min = w.min, keep = [w.zones, w.alerts]; w.zones = z.filter(x => fresh.includes(x)); w.alerts = d.alerts.filter(x => fresh.includes(x)); w.last = null; w.min = -1; for (const [f, a, b] of desk.tape.segs(from)) w.trades(f, a, b, true); [w.zones, w.alerts] = keep; w.last = last; w.min = min; } w.changed = true; dirty = true; },
   account: d => { broker = new Broker(d.cfg, d.state); freshRun = !!d.fresh; dirty = true; }, acfg: d => { if (broker) { Object.assign(broker.cfg, d.cfg); if (d.balance != null) { broker.s.balance = d.balance; broker.snap(); } broker.changed = true; } dirty = true; },
   trade: d => { if (!broker) return { error: 'No market is open' }; if (!desk.tape.n) return { error: 'No price yet' }; broker.book = desk.hasBook ? desk.book : null; const r = broker[d.do](...(d.args || [])); sendAccount(true); return r; },
+  heat: d => { heatSet = d.set; startHeat(); dirty = true; }, dom: d => { dom = d.set; domAt = 0; dirty = true; }, tape: d => { tape = d.set; tapeI = -1; dirty = true; },
   tools: d => { toolSet = { ...structuredClone(DEF), ...d.set }; slowAt = 0; bigGen = -1; dirty = true; }, ivbstats: d => ivbStats([...desk.profiles.dig.values()], desk.t, d.set),
   sums() { const f = { n: desk.tape.n, buy: 0, sell: 0, t: desk.t }; for (const [q, a, b] of desk.tape.segs(0)) for (let k = a * 4; k < b * 4; k += 4) if (q.rows[k + 1] >= 0x80000000) f.sell += q.rows[k + 3]; else f.buy += q.rows[k + 3]; return f; },
 };
