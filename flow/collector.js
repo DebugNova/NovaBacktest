@@ -31,7 +31,7 @@ export class Collector extends EventEmitter {
     if (!this.running) return; const old = this.socks[kind], s = this.mk.symbol.toLowerCase(), w = new this.Socket(kind === 'trades' ? `${WS}/market/ws/${s}@aggTrade` : `${WS}/public/ws/${s}@depth@100ms`), c = { w, born: this.now(), heard: this.now(), tries: old?.dead ? old.tries : 0, asked: 0 }; this.socks[kind] = c;
     if (kind === 'book') { this.sync.reset(); }
     w.onopen = () => { c.heard = this.now(); kind === 'book' ? this.loadBook('New connection') : this.greet(c); };
-    w.onmessage = m => { c.heard = this.now(); c.tries = c.asked = 0; if (this.socks[kind] !== c && kind === 'book') return; const x = JSON.parse(m.data); kind === 'trades' ? this.onTrade(x) : this.onBook(x); };
+    w.onmessage = m => { c.heard = this.now(); c.tries = c.asked = c.mute = 0; if (this.socks[kind] !== c && kind === 'book') return; const x = JSON.parse(m.data); kind === 'trades' ? this.onTrade(x) : this.onBook(x); };
     w.onclose = w.onerror = () => this.lost(kind, c);
     // Before the 24 hour limit a new connection takes over. Trades overlap and are told apart by their ID.
     if (old && !old.dead) { old.dead = true; setTimeout(() => { old.w.onclose = old.w.onerror = null; try { old.w.close(); } catch {} }, kind === 'trades' ? 3000 : 0); }
@@ -40,15 +40,15 @@ export class Collector extends EventEmitter {
   drop(kind) { const c = this.socks[kind]; if (!c) return; c.dead = true; clearTimeout(c.retry); c.w.onclose = c.w.onerror = c.w.onmessage = null; try { c.w.close(); } catch {} }
   watch() { const t = this.now(); for (const k of ['trades', 'book']) { const c = this.socks[k]; if (!c || c.dead) continue; if (t - c.heard > Math.min(CALM[k], QUIET[k] * (1 + c.asked))) this.pulse(k, c); else if (t - c.born > RENEW) this.connect(k); } }
 
-  // Silence is normal on a small market. So the exchange is asked for the newest trade, or for the best prices. Only when it knows something that never arrived here, or does not answer, the connection counts as lost.
+  // Silence is normal on a small market. So the exchange is asked for the newest trade, or for the best prices. Only when it knows something that never arrived here, or does not answer twice in a row, the connection counts as lost. A home line can stall for some seconds.
   async pulse(kind, c) {
     if (c.asking) return; c.asking = true; const t0 = c.heard, mine = () => this.running && !c.dead && this.socks[kind] === c, late = new Promise((_, bad) => { setTimeout(() => bad(new Error('No answer')), this.patience).unref?.(); }), ask = p => Promise.race([this.ask(p, kind === 'trades' ? 20 : 2, true), late]), rest = () => new Promise(r => setTimeout(r, this.settle));
     try {
       let good; if (kind === 'trades') { const r = (await ask(`aggTrades?symbol=${this.mk.symbol}&limit=1`)).at(-1), id = r?.a ?? -1; good = () => c.heard !== t0 || this.log.lastId == null || id <= this.log.lastId; }
       else { const s = await ask(`depth?symbol=${this.mk.symbol}&limit=5`), B = this.sync.book, best = [s.bids[0] && toTicks(s.bids[0][0], this.mk, -1), s.asks[0] && toTicks(s.asks[0][0], this.mk, 1)]; good = () => c.heard !== t0 || this.state.book === 'live' && best[0] === B.best()[0] && best[1] === B.best()[1]; }
       // What is on its way right now gets a moment to arrive.
-      if (!good()) { await rest(); if (mine() && !good()) return this.lost(kind, c); } if (mine() && c.heard === t0) { c.heard = this.now(); c.asked++; c.tries = 0; if (kind === 'trades' && this.state.trades !== 'live') this.greet(c); }
-    } catch { if (mine() && c.heard === t0) this.lost(kind, c); } finally { c.asking = false; }
+      if (!good()) { await rest(); if (mine() && !good()) return this.lost(kind, c); } c.mute = 0; if (mine() && c.heard === t0) { c.heard = this.now(); c.asked++; c.tries = 0; if (kind === 'trades' && this.state.trades !== 'live') this.greet(c); }
+    } catch { if (mine() && c.heard === t0 && (c.mute = (c.mute || 0) + 1) > 1) this.lost(kind, c); } finally { c.asking = false; }
   }
   // A new connection asks at once what the newest trade is. So a quiet market is live without waiting for the next trade, and a hole is closed right away.
   async greet(c) {

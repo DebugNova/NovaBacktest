@@ -158,7 +158,8 @@ Tested on an invented exchange only (`test/flow/markets.test.js`: list, live, qu
 Open, needs the owner's computer:
 
 - [x] `node tools/flow/check-markets.mjs` on 30 December 2026, 14:20 UTC: all 8 markets OK. Live trades and order book arrive, no trade missing, no difference to a second request. The currencies are very quiet: no trade in 30 seconds, the last one 4 to 10 minutes old.
-- [x] Files of past days exist for all 8 markets, the newest was 29 December 2026.
+- [x] Files of past days exist for all 8 markets, the newest was 29 December 2026. The three currencies have them only since 18 December.
+- [x] The currencies reconnected 16 to 31 times in two to three hours. Cause: when the home line stalled for some seconds, one question without an answer already counted as a lost connection. Now it takes two in a row, or a trade that is really missing (`pulse()` in `collector.js`).
 - [x] A look at all 8 markets in real Chrome, live, and Nasdaq, S&P and gold also in replay. **Found and fixed: the live heatmap lost its recorded past**, and stayed empty on a quiet market, as soon as today was complete or a day before was stored. In `feed.js` one name stood for two things. The estimate of fees in the order panel used the fees of crypto everywhere.
 - [x] The start values were tested on the new markets, 2 November to 16 December 2026, same rules as above. **They do not work there.** Lines without trades are left out:
 

@@ -57,6 +57,12 @@ test('history file becomes a day: with and without a heading, count, volume, sid
 });
 class Sock { static all = []; constructor(url) { this.url = url; Sock.all.push(this); setTimeout(() => this.onopen?.(), 1); } say(x) { this.onmessage?.({ data: JSON.stringify(x) }); } close() { this.gone = true; } }
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+test('collector: one question without an answer is no lost connection, two are', async () => {
+  let clock = D + 1e6, dumb = 0; const ask = async p => { if (p.startsWith('time')) return { serverTime: clock }; if (/aggTrades/.test(p)) { if (dumb > 0) { dumb--; throw new Error('No answer'); } return [{ a: 7, p: '50000.0', q: '0.002', T: clock, m: true }]; } throw new Error('not asked here'); };
+  const c = new Collector({ ...mk, symbol: 'STILLUSDT' }, { Socket: Sock, ask, now: () => clock, settle: 5, patience: 50 }); c.running = true; c.connect('trades'); await sleep(20); const s = c.socks.trades; assert.equal(c.state.trades, 'live');
+  dumb = 1; clock += 21000; c.watch(); await sleep(20); assert.equal(c.reconnects, 0, 'one is forgiven'); c.watch(); await sleep(20); assert.equal(c.socks.trades, s); assert.equal(c.reconnects, 0, 'and forgotten after an answer');
+  dumb = 1; clock += 61000; c.watch(); await sleep(20); assert.equal(c.reconnects, 0); dumb = 1; c.watch(); await sleep(20); assert.equal(c.reconnects, 1, 'the second in a row counts'); c.stop(); Sock.all.length = 0;
+});
 test('collector: missed trades are loaded by ID, a cut connection recovers, the book follows', async () => {
   let clock = D + 1e6; const asked = [], raw = i => ({ a: i, p: '50000.0', q: '0.002', T: D + i * 10, m: i % 2 === 0 });
   const ask = async p => { asked.push(p); if (p.startsWith('time')) return { serverTime: clock }; if (p.startsWith('depth')) return { lastUpdateId: 100, bids: [['49999.9', '1.000']], asks: [['50000.1', '2.000']] }; const id = +/fromId=(\d+)/.exec(p)?.[1]; return Array.from({ length: 1000 }, (_, k) => raw(id + k)); };
