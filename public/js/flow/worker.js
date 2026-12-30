@@ -1,9 +1,10 @@
 // Everything heavy happens here, away from the page: the event stream and the calculations.
 import { Feed } from './feed.js';
 import { Desk } from './calc/desk.js';
-import { readDigest } from './calc/digest.js';
+import { readDigest, QS } from './calc/digest.js';
+import { ChartTools, bigFilter, openings, volatility, ivbStats, DEF } from './calc/tools.js';
 
-const desk = new Desk(), foot = new Map(), say = (k, d = {}, t) => postMessage({ k, ...d }, t || []); let dirty = false, gen = 0, all = true, profs = [], profSet = { group: 0, share: 0.7 }, profAt = 0, profAsk = true, daysQ = null, daysAt = 0, digests = null;
+const desk = new Desk(), foot = new Map(), say = (k, d = {}, t) => postMessage({ k, ...d }, t || []); let dirty = false, gen = 0, all = true, profs = [], profSet = { group: 0, share: 0.7 }, profAt = 0, profAsk = true, daysQ = null, daysAt = 0, digests = null, toolSet = structuredClone(DEF), tools = new Map(), bigN = 0, bigGen = -1, slowAt = 0, ivbKey = '';
 const buffers = p => { const out = []; const go = v => { if (ArrayBuffer.isView(v)) out.push(v.buffer); else if (v && typeof v === 'object') for (const x of Object.values(v)) go(x); }; go(p); return out; };
 const sink = {
   reset(i) { desk.reset(i); gen++; all = true; profAsk = true; daysAt = 0; loadDigests(i); say('reset', { info: i, gen }); }, market: m => { desk.market = m; say('market', { market: m }); }, trades(f, a, b, past) { desk.trades(f, a, b, past); dirty = true; }, book(e) { desk.onBook(e); dirty = true; }, time(t) { desk.time(t); dirty = true; }, status: s => say('status', s), play: on => say('play', { on }),
@@ -12,7 +13,7 @@ const feed = new Feed(sink);
 // The short form of all stored days, for profiles of many days. Only days before the first loaded one are needed.
 async function loadDigests(i) {
   if (!i.symbol) return; const P = desk.profiles; if (digests !== i.symbol) { P.dig.clear(); digests = i.symbol; } const mine = gen; let list; try { list = await (await fetch('/api/flow/days/' + i.symbol)).json(); } catch { return; }
-  const first = desk.info.days?.[0] || '9', want = list.filter(d => d.trades?.sum && d.day < first).slice(0, 60); for (const d of want) { const t = Date.parse(d.day + 'T00:00:00Z'); if (P.dig.has(t)) continue; if (mine !== gen && digests !== i.symbol) return; try { const r = await fetch(`/api/flow/digest/${i.symbol}/${d.day}`); if (!r.ok) continue; const x = readDigest(await r.arrayBuffer()); if (digests !== i.symbol) return; P.dig.set(t, x); } catch { /* this day stays out */ } daysAt = 0; profAsk = true; dirty = true; } P.reset(); daysAt = 0; profAsk = true; dirty = true; say('digests', { days: P.dig.size });
+  const last = desk.info.days?.at(-1) || '9', want = list.filter(d => d.trades?.sum && d.day < last).slice(0, 90); for (const d of want) { const t = Date.parse(d.day + 'T00:00:00Z'); if (P.dig.has(t)) continue; if (mine !== gen && digests !== i.symbol) return; try { const r = await fetch(`/api/flow/digest/${i.symbol}/${d.day}`); if (!r.ok) continue; const x = readDigest(await r.arrayBuffer()); if (digests !== i.symbol) return; P.dig.set(t, x); } catch { /* this day stays out */ } daysAt = 0; profAsk = true; dirty = true; } P.reset(); daysAt = 0; slowAt = 0; bigGen = -1; profAsk = true; dirty = true; say('digests', { days: P.dig.size });
 }
 const copy = v => v && JSON.parse(JSON.stringify(v, (k, x) => ArrayBuffer.isView(x) ? undefined : x)), prof = f => f && { ...copy(f), rows: { p: f.rows.p.slice(), v: f.rows.v.slice(), d: f.rows.d.slice(), g: f.rows.g } };
 function extras() {
@@ -20,14 +21,21 @@ function extras() {
   if (daysQ && (!daysAt || now - daysAt > 1000)) { daysAt = now; say('days', { list: desk.profiles.days(daysQ, profSet).map(prof) }); }
   const e = desk.watch.take(); if (e.length) say('events', { list: e }); if (desk.watch.changed) { desk.watch.changed = false; say('zones', { list: desk.watch.states() }); }
 }
+// Tools on finished candles, big trades and the opening range.
+function sendTools() {
+  for (const [id, c] of desk.charts) { let t = tools.get(id); if (!t || t.bars !== c.bars || t.cvd !== c.cvd || t.gen !== gen || t.set !== toolSet) { t = new ChartTools(desk, c, toolSet); t.gen = gen; tools.set(id, t); } const v = t.update(); if (v) say('tools', { id, ...v }, [v.poc.buffer, v.val.buffer, v.vah.buffer]); }
+  // Big trades: everything above the 98% line is kept on the page, so the filter can be moved without waiting.
+  const L = desk.big.list; if (bigGen !== gen) { bigGen = gen; bigN = 0; } const now = performance.now(), slow = now - slowAt > 900; if (slow) slowAt = now; if (bigN < L.length || slow) { const f = bigFilter(desk, toolSet.pct), k = f.from === null ? 0 : bigFilter(desk, 0.98).size, out = []; if (f.from !== null || L.length > 3000) { for (let i = bigN; i < L.length; i++) { const x = L[i]; if (x.size >= k) out.push(x.t, x.price, x.size, x.side, x.n, x.first, x.last, x.t1); } const from = bigN; bigN = L.length; const a = Float64Array.from(out); say('big', { first: from === 0, a, auto: f.size, from: f.from, qs: QS.map(q => bigFilter(desk, q).size) }, [a.buffer]); } }
+  const o = openings(desk, toolSet.ivb), key = JSON.stringify(o); if (key !== ivbKey) { ivbKey = key; say('ivb', { list: o }); } if (slow) say('vola', { v: volatility(desk) });
+}
 function send() {
-  dirty = false; const T = desk.tape; for (const [id, c] of desk.charts) { const p = c.packet(desk.t, all); p.id = id; p.gen = gen; const g = foot.get(id); if (g && p.n) p.cells = c.cells(p.first ? p.n - 1 : p.from, p.n, g); say('bars', p, buffers(p)); } all = false;
+  dirty = false; const T = desk.tape; for (const [id, c] of desk.charts) { const p = c.packet(desk.t, all); p.id = id; p.gen = gen; const g = foot.get(id); if (g && p.n) p.cells = c.cells(p.first ? p.n - 1 : p.from, p.n, g); say('bars', p, buffers(p)); } all = false; sendTools();
   say('now', { t: desk.t, n: T.n, price: T.n ? T.price(T.n - 1) : null, gaps: desk.gaps.slice(-50) }); extras();
 }
 setInterval(() => { if (dirty) send(); }, 30);
 const DO = {
   live: d => feed.live(d.symbol, d.back), replay: d => feed.replay(d.symbol, d.day, d.t, d.back), close: () => feed.close(), play: d => feed.play(d.on), speed: d => { feed.speed = d.x; }, jump: d => feed.jump(d.t),
-  chart: d => { desk.chart(d.id, d.cfg); dirty = true; }, unchart: d => { desk.charts.delete(d.id); foot.delete(d.id); }, foot: d => { if (d.g) foot.set(d.id, d.g); else foot.delete(d.id); }, cells: d => { const c = desk.charts.get(d.id); return c ? { gen, ...c.cells(d.a, d.b, d.g) } : null; },
+  chart: d => { desk.chart(d.id, d.cfg); dirty = true; }, unchart: d => { desk.charts.delete(d.id); foot.delete(d.id); tools.delete(d.id); }, foot: d => { if (d.g) foot.set(d.id, d.g); else foot.delete(d.id); }, cells: d => { const c = desk.charts.get(d.id); return c ? { gen, ...c.cells(d.a, d.b, d.g) } : null; },
   // One finished candle forward, or back to the start of the running one.
   step(d) {
     feed.play(false); if (feed.mode !== 'replay' || !feed.files) return; const c = desk.charts.get(d.id); if (!c) return feed.jump(desk.t + d.dir * 60000); c.update(); const B = c.bars;
@@ -38,6 +46,7 @@ const DO = {
   profs: d => { profs = d.list; if (d.set) { if (JSON.stringify(d.set) !== JSON.stringify(profSet)) { desk.profiles.reset(); daysAt = 0; } profSet = d.set; } profAsk = true; dirty = true; }, days: d => { daysQ = d.q; daysAt = 0; dirty = true; },
   // Zones are judged from their own time on: read the loaded trades again for new ones.
   rezone: d => { const w = desk.watch, z = d.zones; w.set(z, d.alerts); const fresh = [...z, ...d.alerts].filter(x => !w.get(x.id)); if (fresh.length && desk.tape.n) { const from = desk.tape.find(Math.min(...fresh.map(x => x.t))), last = w.last, min = w.min, keep = [w.zones, w.alerts]; w.zones = z.filter(x => fresh.includes(x)); w.alerts = d.alerts.filter(x => fresh.includes(x)); w.last = null; w.min = -1; for (const [f, a, b] of desk.tape.segs(from)) w.trades(f, a, b, true); [w.zones, w.alerts] = keep; w.last = last; w.min = min; } w.changed = true; dirty = true; },
+  tools: d => { toolSet = { ...structuredClone(DEF), ...d.set }; slowAt = 0; bigGen = -1; dirty = true; }, ivbstats: d => ivbStats([...desk.profiles.dig.values()], desk.t, d.set),
   sums() { const f = { n: desk.tape.n, buy: 0, sell: 0, t: desk.t }; for (const [q, a, b] of desk.tape.segs(0)) for (let k = a * 4; k < b * 4; k += 4) if (q.rows[k + 1] >= 0x80000000) f.sell += q.rows[k + 3]; else f.buy += q.rows[k + 3]; return f; },
 };
 onmessage = async ({ data }) => { try { const v = await DO[data.k](data); if (data.id0) postMessage({ re: data.id0, v }, v ? buffers(v) : []); if (dirty && data.k !== 'chart') send(); else if (data.k === 'chart') send(); } catch (e) { if (data.id0) postMessage({ re: data.id0, error: e.message }); else { say('status', { light: 'bad', note: e.message }); console.error(e); } } };

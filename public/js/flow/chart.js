@@ -50,7 +50,7 @@ export class FlowChart {
   }
   visible() { const n = this.s.n; return [Math.max(0, Math.floor(this.I(0) - 0.5)), Math.min(n, Math.ceil(this.I(this.W) + 1.5))]; }
   fit(a, b) {
-    const S = this.s; let hi = -Infinity, lo = Infinity; for (let i = a; i < b; i++) { if (S.h[i] > hi) hi = S.h[i]; if (S.l[i] < lo) lo = S.l[i]; } if (!isFinite(hi)) return null; for (const l of this.layers) { const r = l.range?.(this, a, b); if (r) { lo = Math.min(lo, r[0]); hi = Math.max(hi, r[1]); } } const m = Math.max(2, (hi - lo) * 0.07); return [lo - m, hi + m];
+    const S = this.s; let hi = -Infinity, lo = Infinity; for (let i = a; i < b; i++) { if (S.h[i] > hi) hi = S.h[i]; if (S.l[i] < lo) lo = S.l[i]; } if (!isFinite(hi)) return null; for (const l of this.layers) { const r = l.range?.(this, a, b); if (r) { lo = Math.min(lo, r[0]); hi = Math.max(hi, r[1]); } } const m = Math.max(2, (hi - lo) * 0.07), px = (hi - lo + 2 * m) / Math.max(60, this.box.price.h - 40); let top = m, low = m; for (const l of this.layers) { const r = l.room?.(this); if (r) { top = Math.max(top, r[0] * px); low = Math.max(low, r[1] * px); } } return [lo - low, hi + top];
   }
 
   // ---- painting
@@ -103,7 +103,7 @@ export class FlowChart {
         else { const d = u - s; add(v ? d >= 0 ? buyR[step(d / md)] : sellR[step(-d / md)] : C.cell, x0, y, W, hh); if (numbers) texts.push(x0 + W / 2, mid, (d > 0 ? '+' : '') + this.num(d), 1); }
       }
       if ((numbers || px >= 6 && bw >= 16) && n > 1) pocs.push(x0, this.Y((c.lo + poc + 1) * use - 0.5), W, px);
-      if (numbers) { const y = this.Y(c.lo * use - 0.5) + 11, d = S.delta(i); texts.push(x0 + W / 2, y, `V ${this.num(S.vol(i))}  Δ ${d > 0 ? '+' : ''}${this.num(d)}`, d >= 0 ? 5 : 6); }
+      if (numbers && !this.plain) { const y = this.Y(c.lo * use - 0.5) + 11, d = S.delta(i); texts.push(x0 + W / 2, y, `V ${this.num(S.vol(i))}  Δ ${d > 0 ? '+' : ''}${this.num(d)}`, d >= 0 ? 5 : 6); }
     }
     for (const [color, r] of paths) { g.fillStyle = color; g.beginPath(); for (let k = 0; k < r.length; k += 4) g.rect(r[k], r[k + 1], r[k + 2], r[k + 3]); g.fill(); }
     if (pocs.length) { g.strokeStyle = C.poc; g.lineWidth = numbers ? 1.6 : 1; g.beginPath(); for (let k = 0; k < pocs.length; k += 4) g.rect(pocs[k] + 0.5, pocs[k + 1], pocs[k + 2] - 1, pocs[k + 3] - 1); g.stroke(); }

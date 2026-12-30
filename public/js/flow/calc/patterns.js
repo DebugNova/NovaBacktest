@@ -3,18 +3,19 @@ import { SELL } from './format.js';
 import { footprint, imbalances, stacked, minRow } from './bars.js';
 
 export const PARAMS = {
-  absorption: { n: 20, factor: 2, close: 0.5 }, initiative: { n: 20, volume: 1.5, pct: 15, close: 0.75, stack: 3, ratio: 3, min: 0 }, exhaustion: { count: 3, rows: 3, ratio: 3, min: 0 },
+  absorption: { n: 20, factor: 2, close: 0.5, dominant: false }, initiative: { n: 20, volume: 1.5, pct: 15, close: 0.75, stack: 3, ratio: 3, min: 0 }, exhaustion: { count: 3, rows: 3, ratio: 3, min: 0 },
   cvd: { wing: 3, near: 0.15, n: 20, less: 0.5, back: 120 }, hidden: { minutes: 60, narrow: 0.6, parts: 6, need: 5, pct: 4 },
 };
 const median = a => { const s = [...a].sort((x, y) => x - y), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
 export class Patterns {
-  constructor(tape, bars, cvd, { group = 1, set = {} } = {}) { Object.assign(this, { tape, bars, cvd, group }); this.set = Object.fromEntries(Object.entries(PARAMS).map(([k, v]) => [k, { ...v, ...set[k] }])); this.low = []; this.high = []; this.at = 0; this.list = []; this.pivots = { lo: [], hi: [] }; }
+  constructor(tape, bars, cvd, { group = 1, set = {} } = {}) { Object.assign(this, { tape, bars, cvd, group }); this.set = Object.fromEntries(Object.entries(PARAMS).map(([k, v]) => [k, { ...v, ...set[k] }])); this.low = []; this.high = []; this.lowBuy = []; this.highSell = []; this.at = 0; this.list = []; this.pivots = { lo: [], hi: [] }; }
   // Sells in the lowest and buys in the highest third of a candle.
-  thirds(b) { if (this.low[b] !== undefined) return; const B = this.bars, h = B.h[b], l = B.l[b], e = l + (h - l) / 3, u = h - (h - l) / 3; let s = 0, y = 0; const [i, j] = B.range(b, this.tape); for (const [f, x, z] of this.tape.segs(i, j)) for (let k = x * 4; k < z * 4; k += 4) { const p = f.rows[k + 2]; if (f.rows[k + 1] >= SELL) { if (p <= e) s += f.rows[k + 3]; } else if (p >= u) y += f.rows[k + 3]; } this.low[b] = s; this.high[b] = y; }
+  thirds(b) { if (this.low[b] !== undefined) return; const B = this.bars, h = B.h[b], l = B.l[b], e = l + (h - l) / 3, u = h - (h - l) / 3; let s = 0, y = 0, lb = 0, hs = 0; const [i, j] = B.range(b, this.tape); for (const [f, x, z] of this.tape.segs(i, j)) for (let k = x * 4; k < z * 4; k += 4) { const p = f.rows[k + 2]; const q = f.rows[k + 3]; if (f.rows[k + 1] >= SELL) { if (p <= e) s += q; if (p >= u) hs += q; } else { if (p >= u) y += q; if (p <= e) lb += q; } } this.low[b] = s; this.high[b] = y; this.lowBuy[b] = lb; this.highSell[b] = hs; }
   // +1: sellers absorbed at the low, -1: buyers absorbed at the high.
   absorption(b) {
-    const { n, factor, close } = this.set.absorption, B = this.bars; if (b < n || B.h[b] === B.l[b]) return 0; for (let i = b - n; i <= b; i++) this.thirds(i); const mid = B.l[b] + (B.h[b] - B.l[b]) * close, lo = median(this.low.slice(b - n, b)), hi = median(this.high.slice(b - n, b));
-    if (lo > 0 && this.low[b] >= factor * lo && B.c[b] >= mid) return 1; if (hi > 0 && this.high[b] >= factor * hi && B.c[b] <= B.h[b] - (B.h[b] - B.l[b]) * close) return -1; return 0;
+    const { n, factor, close, dominant } = this.set.absorption, B = this.bars; if (b < n || B.h[b] === B.l[b]) return 0; for (let i = b - n; i <= b; i++) this.thirds(i); const mid = B.l[b] + (B.h[b] - B.l[b]) * close, lo = median(this.low.slice(b - n, b)), hi = median(this.high.slice(b - n, b));
+    // dominant: the attackers must really have been in charge at that end of the candle.
+    if (lo > 0 && this.low[b] >= factor * lo && (!dominant || this.low[b] > this.lowBuy[b] * 1.2) && B.c[b] >= mid) return 1; if (hi > 0 && this.high[b] >= factor * hi && (!dominant || this.high[b] > this.highSell[b] * 1.2) && B.c[b] <= B.h[b] - (B.h[b] - B.l[b]) * close) return -1; return 0;
   }
   initiative(b) {
     const s = this.set.initiative, B = this.bars; if (b < s.n || B.h[b] === B.l[b]) return 0; const v = []; for (let i = b - s.n; i < b; i++) v.push(B.volume(i)); if (B.volume(b) < s.volume * median(v)) return 0; const d = B.deltaPct(b), side = d >= s.pct ? 1 : d <= -s.pct ? -1 : 0; if (!side) return 0;

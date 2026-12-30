@@ -10,7 +10,7 @@ export const SETUPS = ['', 'F01', 'F02', 'F03', 'F04', 'F05', 'F06', 'F07', 'F08
 export const zoneMethods = {
   zoneState(id) { return this.zstates?.get(id)?.[1] || 'new'; },
   pushZones(all) { const M = this.marks, z = M.zones.map(({ id, lo, hi, t }) => ({ id, lo, hi, t })), a = M.alerts.map(({ id, price, t }) => ({ id, price, t })), k = JSON.stringify([z, a]); if (!all && k === this.zkey) return; this.zkey = k; this.core?.send('rezone', { zones: z, alerts: a }); },
-  levels() { return this.chartPanel?.prof.levels() || []; },
+  levels() { return [...(this.chartPanel?.prof.levels() || []), ...(this.extraLevels() || [])]; },
   askDays() { const S = this.S; this.core.send('days', { q: S.ws === 'bias' || S.prof.periods !== 'none' ? { session: S.prof.session, n: S.bias.n, joins: S.bias.joins[S.market] || [], week: S.prof.periods === 'week' && S.ws !== 'bias' } : null }); },
   P(ticks) { return fmtPrice(ticks, this.market || { tick: 1 }); },
   lists() { clearTimeout(this.listT); this.listT = setTimeout(() => { if (this.closed) return; for (const p of this.ws.live.values()) p.view?.refresh?.(); this.sideView?.refresh?.(); }, 30); },

@@ -5,6 +5,7 @@ import { FlowChart, kindName, STATS, PANES } from './chart.js';
 import { DrawLayer } from './drawlayer.js';
 import { ProfileLayer, ptype } from './proflayer.js';
 import { SESSIONS } from './calc/sessions.js';
+import { ToolLayer } from './toollayer.js';
 import { short } from './fmt.js';
 
 export const START = { utc: 'UTC midnight', cash: 'New York open 9:30', futures: '18:00 New York', all: 'Never' };
@@ -15,15 +16,15 @@ const nice = x => { const p = 10 ** Math.floor(Math.log10(Math.max(1, x))); retu
 
 export class ChartPanel {
   constructor(flow, p) {
-    this.flow = flow; this.p = p; this.cfg = flow.S.chart; p.body.classList.add('chartbody'); this.ch = new FlowChart(flow, 'main', p.body, this.cfg); this.draw = new DrawLayer(flow, this.ch); this.prof = new ProfileLayer(flow, this.ch); this.ch.hideCandles = flow.S.prof.hideCandles; this.bar = h('div', { class: 'fstyle', role: 'toolbar', 'aria-label': 'Drawing' }); p.body.append(this.bar); flow.chart = this.ch; flow.chartPanel = this; this.ch.oncontext = (q, e) => this.context(q, e); this.ch.ondouble = () => {}; flow.extend?.(this); this.head();
+    this.flow = flow; this.p = p; this.cfg = flow.S.chart; p.body.classList.add('chartbody'); this.ch = new FlowChart(flow, 'main', p.body, this.cfg); this.draw = new DrawLayer(flow, this.ch); this.prof = new ProfileLayer(flow, this.ch); this.tools = new ToolLayer(flow, this.ch); this.ch.hideCandles = flow.S.prof.hideCandles; this.ch.onclick = p => { this.tools.click(p); }; this.bar = h('div', { class: 'fstyle', role: 'toolbar', 'aria-label': 'Drawing' }); p.body.append(this.bar); flow.chart = this.ch; flow.chartPanel = this; this.ch.oncontext = (q, e) => this.context(q, e); this.ch.ondouble = () => {}; flow.extend?.(this); this.head();
   }
-  destroy() { this.prof.destroy(); this.ch.destroy(); if (this.flow.chart === this.ch) { this.flow.chart = null; this.flow.chartPanel = null; } }
+  destroy() { this.tools.destroy(); this.prof.destroy(); this.ch.destroy(); if (this.flow.chart === this.ch) { this.flow.chart = null; this.flow.chartPanel = null; } }
   marks(quiet) { this.ch.draw(); this.styleBar(); if (quiet) { clearTimeout(this.askT); this.askT = setTimeout(() => this.prof.ask(), 40); } else this.prof.ask(); }
   name(k) { const s = this.flow.market?.step || 1; return k.kind === 'volume' || k.kind === 'delta' ? kindName(k.kind, 0).slice(0, 1) + short(k.size * s) : kindName(k.kind, k.size); }
   head() {
     const c = this.cfg, now = JSON.stringify([c.kind, c.size]), favs = [...c.favs]; if (!favs.some(f => JSON.stringify([f.kind, f.size]) === now)) favs.push({ kind: c.kind, size: c.size });
     const bar = h('div', { class: 'fkinds' }, favs.map(f => h('button', { class: JSON.stringify([f.kind, f.size]) === now ? 'on' : '', 'aria-pressed': String(JSON.stringify([f.kind, f.size]) === now), onclick: () => this.kind(f) }, this.name(f))), ibtn('down', 'All candle types', e => this.kinds(e.currentTarget), '', 14));
-    put(this.p.tools, bar, h('i', { class: 'vr' }), drop(STYLES, c.foot ? c.style : 0, v => { c.foot = +v > 0; if (+v) c.style = +v; this.save(); }, { title: 'Footprint', cls: 'fdrop' }), h('button', { class: 'fdrop', title: 'Volume profiles', onclick: () => this.settings('prof') }, 'Profile'), ibtn(this.ch.hideCandles ? 'eyeoff' : 'eye', this.ch.hideCandles ? 'Show the candles (C)' : 'Hide the candles (C)', () => this.toggleCandles(), this.ch.hideCandles ? 'on' : '', 16), ibtn('settings', 'Chart settings', () => this.settings(), '', 16), ibtn('layers', 'Panes below the chart', e => this.panes(e.currentTarget), '', 16), ...(this.flow.chartTools?.(this) || [])); slideMark(bar, 'fkinds');
+    put(this.p.tools, bar, h('i', { class: 'vr' }), drop(STYLES, c.foot ? c.style : 0, v => { c.foot = +v > 0; if (+v) c.style = +v; this.save(); }, { title: 'Footprint', cls: 'fdrop' }), h('button', { class: 'fdrop', title: 'Order flow tools (I)', onclick: () => this.flow.openTools() }, icon('indicators', 14), 'Tools'), h('button', { class: 'fdrop', title: 'Volume profiles', onclick: () => this.settings('prof') }, 'Profile'), ibtn(this.ch.hideCandles ? 'eyeoff' : 'eye', this.ch.hideCandles ? 'Show the candles (C)' : 'Hide the candles (C)', () => this.toggleCandles(), this.ch.hideCandles ? 'on' : '', 16), ibtn('settings', 'Chart settings', () => this.settings(), '', 16), ibtn('layers', 'Panes below the chart', e => this.panes(e.currentTarget), '', 16), ...(this.flow.chartTools?.(this) || [])); slideMark(bar, 'fkinds');
   }
   toggleCandles() { const c = this.ch; c.hideCandles = this.flow.S.prof.hideCandles = !c.hideCandles; this.head(); anim(c.cv, [{ opacity: 0.4 }, { opacity: 1 }], 170); c.draw(); this.flow.save(); }
   kind(k) { if (k.kind === this.cfg.kind && k.size === this.cfg.size) return; anim(this.ch.cv, [{ opacity: 0.25 }, { opacity: 1 }], 200); Object.assign(this.cfg, { kind: k.kind, size: k.size }); this.ch.lo = null; this.save(); }
@@ -60,7 +61,7 @@ export class ChartPanel {
   }
   context(q, e) {
     const ch = this.ch, F = this.flow, B = ch.paneAt(q.y), hit = this.draw.hit(q), items = []; if (hit?.d) { F.marks.sel = hit.d; F.marks.onchange(); items.push({ label: 'Text...', icon: 'text', act: () => F.editText(hit.d) }, { label: 'Delete', icon: 'trash', key: 'Del', act: () => F.marks.remove(hit.d) }, '-'); } if (hit?.z) items.push(...(F.zoneItems?.(hit.z) || []), '-');
-    if (B?.k === 'price') { const p = Math.round(ch.P(q.y)); items.push(...(F.priceItems?.(p, q, this) || [])); } items.push({ label: 'Back to the newest candle', icon: 'next', key: 'End', act: () => ch.toLast() }, { label: 'Fit prices automatically', on: ch.auto, act: () => { ch.auto = !ch.auto; ch.draw(); } }, { label: 'Chart settings...', icon: 'settings', act: () => this.settings(B?.k === 'cvd' ? 'cvd' : B?.k === 'table' ? 'table' : 'foot') }, { label: 'Save as picture', icon: 'camera', act: () => ch.image().toBlob(b => import('../ui.js').then(u => u.download(`${F.S.market}_${this.name(this.cfg)}.png`, b))) }); menu(e, items);
+    if (B?.k === 'price') { const p = Math.round(ch.P(q.y)), i = Math.round(ch.I(q.x)); if (i >= 0 && i < ch.s.n) items.push({ label: 'VWAP from this candle', icon: 'curve', act: () => F.marks.add({ id: 'av' + Date.now().toString(36), type: 'avwap', pane: 'price', pts: [{ t: ch.s.t[i], p: ch.s.c[i] }], color: '#f0a83c', width: 2, dash: 0 }) }); items.push(...(F.priceItems?.(p, q, this) || [])); } items.push({ label: 'Back to the newest candle', icon: 'next', key: 'End', act: () => ch.toLast() }, { label: 'Fit prices automatically', on: ch.auto, act: () => { ch.auto = !ch.auto; ch.draw(); } }, { label: 'Chart settings...', icon: 'settings', act: () => this.settings(B?.k === 'cvd' ? 'cvd' : B?.k === 'table' ? 'table' : 'foot') }, { label: 'Save as picture', icon: 'camera', act: () => ch.image().toBlob(b => import('../ui.js').then(u => u.download(`${F.S.market}_${this.name(this.cfg)}.png`, b))) }); menu(e, items);
   }
   menu() { return [{ label: 'Chart settings...', icon: 'settings', act: () => this.settings() }]; }
 }

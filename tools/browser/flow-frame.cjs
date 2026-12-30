@@ -2,7 +2,7 @@
 require('./lib.cjs').run('flow-frame', 5330, async ({ pg, ok, shot, mk, port }) => {
   const names = () => pg.$$eval('.fmain .panel', a => a.map(x => x.dataset.panel)), box = s => pg.locator(s).boundingBox();
   await mk('2024-03-04'); const chart = await pg.evaluate(() => location.hash); await shot('candles');
-  await pg.getByRole('button', { name: 'Order flow' }).click(); await pg.waitForSelector('.flow'); await pg.waitForTimeout(350);
+  await pg.locator('.face').getByRole('button', { name: 'Order flow' }).click(); await pg.waitForSelector('.flow'); await pg.waitForTimeout(350);
   ok(await pg.evaluate(() => !app.ses && !app.charts.length && !app.playing), 'the candle view is closed behind it'); ok((await names()).join() === 'chart,order,checklist', 'execution workspace: ' + await names()); await shot('execution');
   await pg.keyboard.press('Alt+o'); await pg.waitForSelector('.replay'); ok(await pg.evaluate(() => location.hash) === chart, 'back to the same session'); ok(await pg.evaluate(() => !app.flow && !document.documentElement.dataset.face), 'order flow is closed behind it');
   await pg.keyboard.press('Alt+o'); await pg.waitForSelector('.flow');
@@ -22,6 +22,6 @@ require('./lib.cjs').run('flow-frame', 5330, async ({ pg, ok, shot, mk, port }) 
   await pg.getByRole('button', { name: 'Panels' }).click(); await pg.getByRole('menuitem', { name: 'Standard layout' }).click(); await pg.waitForTimeout(300); ok((await names()).join() === 'chart,order,checklist', 'standard layout');
   await pg.getByRole('button', { name: 'Zones' }).click();
   for (const [w, ht] of [[1366, 768], [1920, 1080], [3440, 1440]]) { await pg.setViewportSize({ width: w, height: ht }); await pg.waitForTimeout(250); ok(await pg.evaluate(() => { const t = document.querySelector('.ftop'); return t.scrollWidth <= t.clientWidth && document.documentElement.scrollWidth <= innerWidth; }), `nothing is cut off at ${w}`); await shot('w' + w); }
-  await pg.setViewportSize({ width: 1366, height: 768 }); await pg.getByRole('button', { name: 'Candles' }).click(); await pg.waitForSelector('.replay'); await pg.waitForTimeout(500); ok(await pg.evaluate(() => { const t = document.querySelector('.wtop'); return t.scrollWidth <= t.clientWidth; }), 'old top bar still fits at 1366'); await shot('back');
+  await pg.setViewportSize({ width: 1366, height: 768 }); await pg.locator('.face').getByRole('button', { name: 'Candles' }).click(); await pg.waitForSelector('.replay'); await pg.waitForTimeout(500); ok(await pg.evaluate(() => { const t = document.querySelector('.wtop'); return t.scrollWidth <= t.clientWidth; }), 'old top bar still fits at 1366'); await shot('back');
   await pg.goto('http://localhost:' + port + '/#/sessions'); await pg.reload(); await pg.waitForSelector('.shell'); await pg.waitForTimeout(700); await shot('pages');
 });

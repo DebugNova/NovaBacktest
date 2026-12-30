@@ -1,6 +1,7 @@
 // Every panel of the order flow view. build(flow, panel) fills it and returns { destroy, menu }. Without build the hint is shown.
 import { ChartPanel } from './chartpanel.js';
 import { ZoneList, LevelList, BiasPanel, DaysPanel, CompositePanel } from './bias.js';
+import { VolaPanel } from './toolwin.js';
 export const PANELS = {
   days: { title: 'Daily profiles', build: (f, p) => new DaysPanel(f, p), hint: 'One volume profile per day will stand here, so you can see where value moves.' },
   composite: { title: 'Composite', build: (f, p) => new CompositePanel(f, p), hint: 'The profile of several days together will stand here.' },
@@ -13,7 +14,7 @@ export const PANELS = {
   pressure: { title: 'CVD and volume', hint: 'Buying and selling pressure below the heatmap.' },
   ladder: { title: 'Order book', hint: 'The waiting orders at every price will stand here.' },
   tape: { title: 'Trades', hint: 'Every trade as it happens, with a filter for size.' },
-  vola: { title: 'Volatility', hint: 'High, mid or low, with the number behind it.' },
+  vola: { title: 'Volatility', build: (f, p) => new VolaPanel(f, p), hint: 'High, mid or low, with the number behind it.' },
 };
 // Tabs of the panel at the right edge.
 export const SIDE = {
