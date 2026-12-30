@@ -1,0 +1,43 @@
+// Runs the Python code of "orderflow setup/10-indicator-formulas.md" and the JavaScript version on the same random trades and compares every value.
+import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import assert from 'node:assert/strict'; import { execFileSync } from 'node:child_process'; import { fileURLToPath } from 'node:url';
+import { Tape } from '../../public/js/flow/calc/tape.js'; import { Bars, footprint, imbalances, stacked } from '../../public/js/flow/calc/bars.js'; import { profileOf, valueArea, lowVolumeNode, deltaPeak, compareDays, shape } from '../../public/js/flow/calc/profile.js';
+import { BigTrades, percentile, bubbleResult, Vwap, ivb, ivbBreak } from '../../public/js/flow/calc/lines.js'; import { Patterns } from '../../public/js/flow/calc/patterns.js'; import { Book } from '../../public/js/flow/calc/book.js'; import { pressure, walls, sweep } from '../../public/js/flow/calc/bookwatch.js';
+const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '../..'), md = fs.readFileSync(path.join(root, 'orderflow setup/10-indicator-formulas.md'), 'utf8').replace(/\r/g, ''), code = [...md.matchAll(/```python\n([\s\S]*?)```/g)].map(m => m[1]).join('\n');
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'flow-py-')); let checks = 0; const near = (a, b, w) => { checks++; if (typeof b === 'number' && !Number.isInteger(b)) assert.ok(Math.abs(a - b) <= 1e-6 * Math.max(1, Math.abs(b)), `${w}: ${a} is not ${b}`); else assert.deepEqual(a, b, w); };
+fs.writeFileSync(path.join(tmp, 'run.py'), code + `
+import json, sys, copy
+from datetime import date
+D = json.load(open(sys.argv[1])); T = [Trade(*x) for x in D["trades"]]; out = {}
+def bar(b): return [b.t0, b.t1, b.open, b.high, b.low, b.close, b.volume, b.delta, b.delta_pct]
+def fp(b): return [[p, b.bid.get(p, 0), b.ask.get(p, 0)] for p in range(b.low, b.high + 1)]
+m1, m5, rg = time_bars(T, 1), time_bars(T, 5), range_bars(T, D["range"])
+out["m1"] = [bar(b) for b in m1]; out["m5"] = [bar(b) for b in m5]; out["rg"] = [bar(b) for b in rg]; out["fp"] = [fp(b) for b in m5[:40]]
+out["imb"] = [[sorted([k, v] for k, v in imbalances(b, 3.0, 10).items()), stacked(imbalances(b, 3.0, 10), 3)] for b in m5[:60]]
+v, d = profile(T); out["prof"] = [sorted(v.items()), sorted(d.items())]; out["va"] = [value_area(v, s) for s in (0.68, 0.7, 0.9)]; out["grp"] = sorted(group(v, 4).items()); out["vag"] = value_area(group(v, 4))
+out["lvn"] = [low_volume_node(v, 0.7, r) for r in (0.35, 0.8, 1.1)]; g4 = {k // 4: x for k, x in group(v, 4).items()}; out["lvng"] = low_volume_node(g4, 0.7, 1.1); out["peak"] = [delta_peak(d, 1), delta_peak(d, -1)]; out["shape"] = shape(v)
+out["vwap"] = [vwap(T[:n]) for n in (1, 50, 999, len(T))]
+mt = merge_trades(T, 50); out["big"] = [[o["t"], o["side"], o["size"], o["price"], o["first"], o["last"]] for o in mt]; out["pct"] = [percentile([o["size"] for o in mt], q) for q in (0.5, 0.9, 0.99, 0.999)]
+out["res"] = [bubble_result(o, m5[min(len(m5) - 1, i % len(m5))]) for i, o in enumerate(mt[:300])]
+iv = ivb(T, date.fromisoformat(D["day"])); out["ivb"] = iv; later = [b for b in m1 if b.t0 >= D["ten"]]; br = ivb_break(later, iv); out["brk"] = [br[0], br[1].t0] if br else None
+out["abs"] = [seller_absorption(m1[:i + 1]) for i in range(len(m1))]
+out["cmp"] = [compare_days(*x) for x in D["days"]]
+b = Book({p: s for p, s in D["bids"]}, {p: s for p, s in D["asks"]}); out["press"] = [b.pressure(5), b.pressure(20)]; out["walls"] = sorted(b.walls(5.0)); out["fills"] = [market_order(copy.deepcopy(b), 1, 400), market_order(copy.deepcopy(b), -1, 777)]
+json.dump(out, open(sys.argv[2], "w"))
+`);
+const runs = +process.argv[2] || 6; for (let seed = 1; seed <= runs; seed++) {
+  let r = seed * 7919; const rnd = () => (r = r * 48271 % 2147483647) / 2147483647, day = ['2026-01-26', '2026-07-14', '2026-03-09'][seed % 3], open = { '2026-01-26': 14.5, '2026-07-14': 13.5, '2026-03-09': 13.5 }[day], D = Date.parse(day + 'T00:00:00Z'), T = []; let t = D + 12 * 36e5, p = 100000 + seed * 13;
+  while (t < D + 20 * 36e5) { t += Math.floor(rnd() < 0.5 ? rnd() * 40 : rnd() * 3000); if (rnd() < 0.6) p += Math.floor(rnd() * 7) - 3; T.push([t, p, 1 + Math.floor(rnd() * (rnd() < 0.02 ? 300 : 20)), rnd() < 0.5 + Math.sin(t / 2e6) * 0.2 ? 1 : -1]); }
+  const days = Array.from({ length: 200 }, () => { const mk = () => { const a = Math.floor(rnd() * 100), b = a + Math.floor(rnd() * 40), c = b + Math.floor(rnd() * 40); return [a, b, c]; }; return [mk(), mk(), Math.floor(rnd() * 180)]; }), side = d => Array.from({ length: 60 }, (_, i) => [1000 + d * (i + 1), 1 + Math.floor(rnd() * (rnd() < 0.1 ? 400 : 30))]);
+  const inp = { trades: T, range: 40, day, ten: D + (open + 0.5) * 36e5, days, bids: side(-1), asks: side(1) }, a = path.join(tmp, 'in.json'), b = path.join(tmp, 'out.json'); fs.writeFileSync(a, JSON.stringify(inp)); execFileSync('python', [path.join(tmp, 'run.py'), a, b], { stdio: 'inherit' }); const P = JSON.parse(fs.readFileSync(b));
+  const tape = Tape.of(T.map(([t, price, size, side]) => ({ t, price, size, side }))), m1 = new Bars('time', 60000).update(tape), m5 = new Bars('time', 300000).update(tape), rg = new Bars('range', 40).update(tape), col = B => Array.from({ length: B.n }, (_, i) => [B.t0[i], B.t1[i], B.o[i], B.h[i], B.l[i], B.c[i], B.volume(i), B.delta(i), B.deltaPct(i)]);
+  for (const [k, B] of [['m1', m1], ['m5', m5], ['rg', rg]]) { const x = col(B); near(x.length, P[k].length, k); x.forEach((q, i) => q.forEach((v, j) => near(v, P[k][i][j], `${k} ${i} ${j}`))); }
+  P.fp.forEach((x, i) => { const f = footprint(tape, m5, i, 1); near(Array.from({ length: f.n }, (_, k) => [f.lo + k, f.sell[k], f.buy[k]]), x, 'footprint'); }); P.imb.forEach(([im, st], i) => { const f = footprint(tape, m5, i, 1), z = imbalances(f, { ratio: 3, min: 10 }); near([...z].map((v, k) => [f.lo + k, v]).filter(q => q[1]), im, 'imbalance'); near(stacked(z, 3).map(q => [q[0] + f.lo, q[1] + f.lo, q[2]]), st, 'stacked'); });
+  const pr = profileOf(tape, 0, tape.n), R = pr.rows(1), R4 = pr.rows(4), va = (x, s) => { const v = valueArea(x, s); return [v.val, v.poc, v.vah]; }; near(R.p.map((q, i) => [q, R.v[i]]), P.prof[0], 'profile'); near(R.p.map((q, i) => [q, R.d[i]]), P.prof[1], 'delta profile'); [0.68, 0.7, 0.9].forEach((s, i) => near(va(R, s), P.va[i], 'value area')); near(R4.p.map((q, i) => [q, R4.v[i]]), P.grp, 'groups'); near(va(R4), P.vag, 'value area of groups');
+  [0.35, 0.8, 1.1].forEach((s, i) => near(lowVolumeNode(R, 0.7, s), P.lvn[i], 'low volume node')); const l4 = lowVolumeNode(R4, 0.7, 1.1); near(l4 === null ? null : l4 / 4, P.lvng, 'low volume node of groups'); near([deltaPeak(R, 1), deltaPeak(R, -1)], P.peak, 'delta peak'); near(shape(R), P.shape, 'shape');
+  [1, 50, 999, T.length].forEach((n, i) => { const tp = Tape.of(T.slice(0, n).map(([t, price, size, side]) => ({ t, price, size, side }))), B = new Bars('time', 864e5).update(tp), w = new Vwap({ start: 'all' }).update(tp, B); near(w.m[0], P.vwap[i][0], 'vwap'); near(w.s[0], P.vwap[i][1], 'deviation'); });
+  const g = new BigTrades({ gap: 50 }).update(tape).settle(9e15).list; near(g.length, P.big.length, 'big trades'); g.forEach((o, i) => [o.t, o.side, o.size, o.price, o.first, o.last].forEach((v, j) => near(v, P.big[i][j], 'big trade'))); [0.5, 0.9, 0.99, 0.999].forEach((q, i) => near(percentile(g.map(o => o.size), q), P.pct[i], 'percentile')); P.res.forEach((x, i) => { const k = Math.min(m5.n - 1, i % m5.n); near(bubbleResult(g[i], m5.o[k], m5.c[k]), x, 'result'); });
+  const iv = ivb(tape, D + 15 * 36e5, 9e15); for (const [k, v] of [['high', iv.high], ['low', iv.low], ['mid', iv.mid], ['val', iv.val], ['poc', iv.poc], ['vah', iv.vah], ['long_targets', iv.up], ['short_targets', iv.down]]) [].concat(v).forEach((q, i) => near(q, [].concat(P.ivb[k])[i], k)); const br = ivbBreak(m1, m1.closed(9e15), iv); near(br ? [br.side, m1.t0[br.bar]] : null, P.brk, 'break');
+  const pt = new Patterns(tape, m1, null); P.abs.forEach((x, i) => near(pt.absorption(i) === 1, x, 'absorption ' + i)); near(days.map(([a, b, c]) => compareDays({ val: a[0], poc: a[1], vah: a[2] }, { val: b[0], poc: b[1], vah: b[2] }, c)), P.cmp.map(x => x === 'same, merge' ? 'same' : x), 'days');
+  const bk = new Book(inp.bids, inp.asks); near([pressure(bk, 5), pressure(bk, 20)], P.press, 'pressure'); near(walls(bk, 5).sort((x, y) => x[0] < y[0] ? -1 : x[0] > y[0] ? 1 : x[1] - y[1]), P.walls, 'walls'); near([sweep(bk, 1, 400).fills, sweep(bk, -1, 777).fills], P.fills, 'market order'); console.log(`run ${seed}: ${day}, ${T.length} trades, all equal`);
+}
+fs.rmSync(tmp, { recursive: true, force: true }); console.log(`${checks} comparisons, no difference`);

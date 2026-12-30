@@ -1,0 +1,38 @@
+// The desk behind the charts: takes the event stream, keeps every tool up to date, and hands out only what has changed.
+import { Tape } from './tape.js';
+import { Bars, footprint } from './bars.js';
+import { Cvd, Vwap, BigTrades } from './lines.js';
+import { Book } from './book.js';
+import { TMASK } from './format.js';
+
+export const COLS = ['t', 't1', 'o', 'h', 'l', 'c', 'buy', 'sell', 'nb', 'ns', 'dmin', 'dmax'];
+export class ChartCalc {
+  constructor(tape, cfg) { this.tape = tape; this.set(cfg); }
+  set(cfg) {
+    const old = this.cfg; this.cfg = cfg; const same = old && old.kind === cfg.kind && old.size === cfg.size, eq = k => same && JSON.stringify(old[k]) === JSON.stringify(cfg[k]);
+    if (!same) this.bars = new Bars(cfg.kind, cfg.size); if (!eq('cvd')) this.cvd = new Cvd({ ...cfg.cvd, max: cfg.cvd?.max || Infinity }); if (!eq('vwap')) this.vwaps = (cfg.vwap || []).map(v => new Vwap(v)); this.sent = null;
+  }
+  update() { this.bars.update(this.tape); this.cvd.update(this.tape, this.bars); for (const v of this.vwaps) v.update(this.tape, this.bars); }
+  // Everything from the first changed candle on.
+  packet(now, all) {
+    this.update(); const B = this.bars, from = all || this.sent === null ? 0 : Math.max(0, Math.min(this.sent, B.n) - 1), n = B.n, p = { from, n, closed: B.closed(now), kind: B.kind, size: B.size, first: from === 0 };
+    for (const c of COLS) { if (c === 't') { const a = p.t = new Float64Array(n - from); for (let i = from; i < n; i++) a[i - from] = B.slot(i); } else p[c] = B[c].slice(from, n); } p.cvd = ['o', 'h', 'l', 'c'].map(k => this.cvd[k].slice(from, n)); p.vwap = this.vwaps.map(v => [v.m.slice(from, n), v.s.slice(from, n)]); this.sent = n; return p;
+  }
+  // Cells of the candles a..b as one long list: candle a+i has rows off[i]..off[i+1], the first at price lo[i] * g.
+  cells(a, b, g) {
+    this.update(); b = Math.min(b, this.bars.n); a = Math.max(0, a); const fp = []; let n = 0; for (let i = a; i < b; i++) { const f = footprint(this.tape, this.bars, i, g); fp.push(f); n += f.n; } const out = { a, b: Math.max(a, b), g, lo: new Int32Array(fp.length), off: new Int32Array(fp.length + 1), buy: new Float64Array(n), sell: new Float64Array(n) }; let o = 0;
+    fp.forEach((f, i) => { out.lo[i] = f.lo; out.off[i] = o; out.buy.set(f.buy, o); out.sell.set(f.sell, o); o += f.n; }); out.off[fp.length] = o; return out;
+  }
+}
+export class Desk {
+  constructor() { this.charts = new Map(); this.big = null; this.reset({}); }
+  reset(info) { this.info = info; this.tape = new Tape(); this.t = 0; this.book = new Book(); this.hasBook = false; this.gaps = []; this.lastId = null; this.lastT = 0; this.day = null; this.bigSet = this.bigSet || { gap: 50, keep: 0 }; this.big = new BigTrades(this.bigSet); for (const c of this.charts.values()) { c.tape = this.tape; const cfg = c.cfg; c.cfg = null; c.set(cfg); } }
+  // Trade IDs have no holes. A jump means that trades are missing, so CVD and profiles are not reliable from there on.
+  trades(f, a, b) {
+    const R = f.rows; let id = this.lastId; for (let i = a, k = a * 4; i < b; i++, k += 4) { const x = f.base + R[k]; if (id !== null && x !== id + 1) this.gaps.push({ t0: i > a ? f.day + (R[k - 3] & TMASK) : this.lastT, t1: f.day + (R[k + 1] & TMASK), n: x - id - 1 }); id = x; }
+    if (b > a) { this.lastId = id; this.lastT = f.day + (R[(b - 1) * 4 + 1] & TMASK); } this.tape.add(f, a, b);
+  }
+  onBook(e) { if (e.none || e.gap) { this.hasBook = false; if (e.gap) this.book.load([], []); return; } if (e.full) { this.book.load(e.bids, e.asks); this.hasBook = true; } else { for (const [p, s] of e.bids) this.book.update(1, p, s); for (const [p, s] of e.asks) this.book.update(-1, p, s); } }
+  time(t) { this.t = t; this.big.update(this.tape).settle(t); }
+  chart(id, cfg) { const c = this.charts.get(id); if (c) c.set(cfg); else this.charts.set(id, new ChartCalc(this.tape, cfg)); return this.charts.get(id); }
+}
