@@ -3,7 +3,7 @@ import { EventEmitter } from 'node:events';
 import { WS, OFFLINE, HASTE } from './config.js';
 import { rest } from './rest.js';
 import { toTicks, toLots } from './markets.js';
-import { TradeLog, readMeta, writeMeta, tradeFile, readDay } from './tradelog.js';
+import { TradeLog, patient, readMeta, writeMeta, tradeFile, readDay } from './tradelog.js';
 import { BookLog } from './booklog.js';
 import { BookSync } from '../public/js/flow/calc/book.js';
 import { sideOf, dayOf, dayName, gaps, at, DAY } from '../public/js/flow/calc/format.js';
@@ -22,7 +22,7 @@ export class Collector extends EventEmitter {
     this.connect('trades'); this.connect('book'); this.timer = setInterval(() => this.watch(), 1000); this.saver = setInterval(() => this.log.flush(), 1000);
     this.ask('time').then(x => { this.skew = x.serverTime - this.now(); }).catch(() => {});
   }
-  stop() { this.running = false; clearInterval(this.timer); clearInterval(this.saver); for (const k of ['trades', 'book']) this.drop(k); this.log.flush(); this.log.close(); this.books.close(); }
+  stop() { this.running = false; clearTimeout(this.again); clearInterval(this.timer); clearInterval(this.saver); for (const k of ['trades', 'book']) this.drop(k); this.log.flush(); this.log.close(); this.books.close(); }
   set(k, v) { if (this.state[k] === v) return; this.state[k] = v; this.emit('status', this.status()); }
   status() { const s = this.state, w = s.trades === 'offline' ? 'offline' : s.trades !== 'live' || s.book !== 'live' ? 'reconnecting' : this.lag > 2000 ? 'delayed' : 'live'; return { light: w, trades: s.trades, book: s.book, lag: Math.round(this.lag), lastId: this.log.lastId, lastT: this.log.lastT, gap: this.gap || null, filling: this.filling, reconnects: this.reconnects }; }
 
@@ -88,9 +88,9 @@ export class Collector extends EventEmitter {
         this.log.flush(); if (!fs.existsSync(tradeFile(this.mk.symbol, name))) break; const g = gaps(readDay(this.mk.symbol, name), meta.firstId ?? null); if (!g.length) { this.gap = null; break; }
         const last = g.at(-1), from = Math.max(last.from, last.to - 20 * PAGE + 1), got = []; this.filling = { day: name, left: g.reduce((a, x) => a + x.to - x.from + 1, 0) }; this.emit('status', this.status());
         for (let id = from; id <= last.to && this.running;) { const rows = await this.ask(`aggTrades?symbol=${this.mk.symbol}&fromId=${id}&limit=${PAGE}`, 20), use = rows.map(r => this.parse(r)).filter(r => r.id >= id && r.id <= last.to); if (!use.length) break; got.push(...use); id = use.at(-1).id + 1; }
-        const mine = got.filter(x => dayOf(x.t) === day); if (!mine.length) break; this.log.merge(day, mine); this.emit('filled', { day: name, from: mine[0].id, to: mine.at(-1).id });
+        const mine = got.filter(x => dayOf(x.t) === day); if (!mine.length) break; await patient(() => this.log.merge(day, mine)); this.emit('filled', { day: name, from: mine[0].id, to: mine.at(-1).id });
       }
-    } catch (e) { this.gap ??= { at: this.now() }; } finally { this.filling = null; this.emit('status', this.status()); this.emit('filled', { day: name, done: true }); }
+    } catch (e) { this.gap ??= { at: this.now() }; clearTimeout(this.again); this.again = setTimeout(() => this.fillToday(), 60000 / HASTE); this.again.unref?.(); } finally { this.filling = null; this.emit('status', this.status()); this.emit('filled', { day: name, done: true }); }
   }
 
   // ---- order book

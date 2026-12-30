@@ -25,6 +25,11 @@ test('the log survives a torn last row, skips repeats and changes the day', () =
   const m = new TL.TradeLog(mk); assert.equal(m.lastId, 3); m.add(T(3)); m.add(T(4, F.DAY - 5)); m.add(T(5, F.DAY + 20)); m.add(T(6, F.DAY - 1)); m.add(T(7, F.DAY + 30)); m.flush(); m.close();
   assert.deepEqual(TL.readDay(mk.symbol, '2026-12-28').n, 4); const next = TL.readDay(mk.symbol, '2026-12-29'); assert.equal(next.n, 3); assert.equal(F.at(next, 1).t, D + F.DAY); assert.equal(F.gaps(next).length, 0);
 });
+test('a day that is just being read is merged a moment later, and the log goes on', async () => {
+  const s = { ...mk, symbol: 'HELDUSDT' }, l = new TL.TradeLog(s), file = TL.tradeFile('HELDUSDT', new Date(D).toISOString().slice(0, 10)); for (const x of [T(20), T(21)]) l.add(x); l.flush(); const fd = fs.openSync(file, 'r'), old = [18, 19].map(i => T(i));
+  if (process.platform === 'win32') assert.throws(() => l.merge(D, old), { code: 'EPERM' }); l.add(T(22)); l.flush(); setTimeout(() => fs.closeSync(fd), 300); await TL.patient(() => l.merge(D, old)); l.add(T(23)); l.flush(); l.close(); const f = TL.readDay('HELDUSDT', new Date(D).toISOString().slice(0, 10)); assert.equal(f.n, 6); assert.equal(F.gaps(f).length, 0); assert.equal(F.at(f, 0).id, T(18).id); assert.equal(F.at(f, 5).id, T(23).id);
+  await assert.rejects(TL.patient(() => { throw new Error('something else'); }), /something else/);
+});
 test('missing older trades are merged in by ID', () => {
   const s = { ...mk, symbol: 'MERGEUSDT' }, l = new TL.TradeLog(s); for (const x of [T(20), T(21), T(30)]) l.add(x); l.flush(); l.merge(D, [22, 23, 24, 25, 26, 27, 28, 29, 21, 18, 19].map(i => T(i))); l.add(T(31)); l.flush(); l.close();
   const f = TL.readDay(s.symbol, '2026-12-28'); assert.equal(f.n, 14); assert.equal(F.gaps(f).length, 0); assert.equal(F.at(f, 0).id, 18); assert.equal(F.at(f, 13).id, 31); assert.equal(TL.dayInfo(s.symbol, '2026-12-28').sum.buy, 14 * 5);

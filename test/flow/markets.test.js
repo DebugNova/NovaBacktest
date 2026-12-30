@@ -17,7 +17,7 @@ import { tradingDays } from '../../public/js/flow/calc/backtest.js';
 import { Assistant } from '../../public/js/flow/calc/assist.js';
 import { price } from '../../public/js/flow/fmt.js';
 import { open, gaps, at, dayName, dayMs, DAY } from '../../public/js/flow/calc/format.js';
-const root = fileURLToPath(new URL('../..', import.meta.url)), PORT = 5393, ud = fs.mkdtempSync(path.join(os.tmpdir(), 'flow-markets-')), data = path.join(ud, 'flowdata'), X = await fakeExchange({ every: 1000, pause: 500 }), wait = ms => new Promise(r => setTimeout(r, ms));
+const root = fileURLToPath(new URL('../..', import.meta.url)), PORT = 21000 + process.pid % 20000, ud = fs.mkdtempSync(path.join(os.tmpdir(), 'flow-markets-')), data = path.join(ud, 'flowdata'), X = await fakeExchange({ every: 1000, pause: 500 }), wait = ms => new Promise(r => setTimeout(r, ms));
 // The list of the version before, not a day old: the new markets must show up all the same.
 fs.mkdirSync(data, { recursive: true }); fs.writeFileSync(path.join(data, 'markets.json'), JSON.stringify({ at: Date.now(), list: { BTCUSDT: { symbol: 'BTCUSDT', base: 'BTC', tick: 0.1, step: 0.001 } } }));
 const srv = spawn(process.execPath, ['server.js'], { cwd: root, env: { ...process.env, PORT: String(PORT), BT_USERDATA: ud, BT_FLOWDATA: '', BT_FLOW_EXCHANGE: X.url, BT_FLOW_HASTE: '4' } }); srv.stderr.on('data', d => console.error(String(d))); await new Promise(r => srv.stdout.on('data', d => /app running/.test(d) && r()));

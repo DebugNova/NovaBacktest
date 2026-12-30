@@ -7,7 +7,7 @@ import { Transform, Writable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { DIR, FILES, OFFLINE } from './config.js';
 import { market } from './markets.js';
-import { tradeFile, writeSafe, writeMeta, dayInfo, readMeta } from './tradelog.js';
+import { tradeFile, patient, writeSafe, writeMeta, dayInfo, readMeta } from './tradelog.js';
 import { head, dayName, SELL, DAY } from '../public/js/flow/calc/format.js';
 
 // Reads the text of the file number by number. Columns: id, price, quantity, first, last, time, buyer is maker. Older files have no heading.
@@ -37,7 +37,7 @@ export function unzipOne() {
 }
 export async function convert(zip, mk, name) {
   const day = Date.parse(name + 'T00:00:00Z'), p = new CsvTrades(mk, day); await pipeline(fs.createReadStream(zip, { highWaterMark: 1 << 16 }), ...unzipOne(), new Writable({ write(c, _, cb) { p.push(c); setImmediate(cb); } })); const rows = p.finish(); if (!p.n) throw new Error('The file holds no trades');
-  writeSafe(tradeFile(mk.symbol, name), [head({ day, base: p.base, tick: mk.tick, step: mk.step }), rows]); writeMeta(mk.symbol, name, { source: 'history', firstId: p.base, odd: p.odd, back: p.back, checked: Date.now() }); return dayInfo(mk.symbol, name);
+  await patient(() => writeSafe(tradeFile(mk.symbol, name), [head({ day, base: p.base, tick: mk.tick, step: mk.step }), rows])); writeMeta(mk.symbol, name, { source: 'history', firstId: p.base, odd: p.odd, back: p.back, checked: Date.now() }); return dayInfo(mk.symbol, name);
 }
 
 export class Downloads {

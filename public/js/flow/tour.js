@@ -15,8 +15,8 @@ const STEPS = [
 ];
 export const tourMethods = {
   // A quiet offer in the bar below, so nothing is covered.
-  offerTour() { return this.S.tour || this.win ? null : h('span', { class: 'foffer' }, h('button', { class: 'chip', onclick: () => this.startTour() }, 'New here? Two minute tour'), ibtn('close', 'No tour, thanks', () => { this.S.tour = 1; this.save(); this.buildBar(); }, '', 13)); },
-  startTour() { this.closePages(); this.endTour(true); this.tourAt = 0; this.tourCard = h('div', { class: 'ftour', role: 'dialog', 'aria-label': 'Short tour' }); this.el.work.append(this.tourCard); this.tourT = setInterval(() => this.tourBeat(), 300); this.tourStep(0); },
+  offerTour() { return this.S.tour || this.win || this.tourCard ? null : h('span', { class: 'foffer' }, h('button', { class: 'chip', onclick: () => this.startTour() }, 'New here? Two minute tour'), ibtn('close', 'No tour, thanks', () => { this.S.tour = 1; this.save(); this.buildBar(); }, '', 13)); },
+  startTour() { this.closePages(); this.endTour(true); this.tourAt = 0; this.tourCard = h('div', { class: 'ftour', role: 'dialog', 'aria-label': 'Short tour' }); this.el.work.append(this.tourCard); this.buildBar(); this.tourT = setInterval(() => this.tourBeat(), 300); this.tourStep(0); },
   endTour(quiet) { clearInterval(this.tourT); this.tourMark(null); this.tourCard?.remove(); this.tourCard = null; if (!quiet) { this.S.tour = 1; this.save(); this.buildBar(); } },
   tourMark(sel) { document.querySelectorAll('.ftmark').forEach(e => e.classList.remove('ftmark')); if (sel) document.querySelector('.flow ' + sel)?.classList.add('ftmark'); },
   tourStep(i) {

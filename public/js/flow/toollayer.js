@@ -9,7 +9,7 @@ import { HINTS } from './tooldefs.js';
 
 export class ToolLayer {
   constructor(flow, ch) {
-    this.flow = flow; this.ch = ch; this.t = null; this.ivb = []; this.big = flow.big; this.card = h('div', { class: 'ftip fcardtip' }); ch.host.append(this.card); const core = flow.core; ch.layers.splice(1, 0, this.under = { under: true, draw: (c, g, a, b) => this.below(g, a, b) }); ch.layers.push(this);
+    this.flow = flow; this.ch = ch; this.t = null; this.ivb = flow.ivbNow || []; this.big = flow.big; this.card = h('div', { class: 'ftip fcardtip' }); ch.host.append(this.card); const core = flow.core; ch.layers.splice(1, 0, this.under = { under: true, draw: (c, g, a, b) => this.below(g, a, b) }); ch.layers.push(this);
     this.offs = [core.on('tools', d => { if (d.id === ch.id) { this.t = d; ch.draw(); } }), core.on('ivb', d => { this.ivb = d.list; flow.onlevels?.(); ch.draw(); }), core.on('reset', () => { this.t = null; }), flow.big.on((from, d) => this.news(from, d))];
   }
   destroy() { this.offs.forEach(f => f()); }
@@ -45,7 +45,7 @@ export class ToolLayer {
   ranges(g, a, b) {
     const ch = this.ch, S = ch.s, set = this.S.ivb, L = this.ivb.slice(-Math.max(1, set.days)); for (let n = 0; n < L.length; n++) {
       const v = L[n], x0 = ch.X(Math.max(0, ch.iAt(v.from))) - ch.bw / 2, next = L[n + 1], x1 = next ? ch.X(ch.iAt(next.from)) - ch.bw / 2 : ch.W, xr = ch.X(ch.iAt(v.to)) - ch.bw / 2; if (x1 < 0 || x0 > ch.W || S.n && v.to < S.t[0]) continue; g.fillStyle = alpha(C.zone, 0.07); g.fillRect(x0, ch.Y(v.high + 0.5), Math.max(1, Math.min(xr, ch.X(S.n - 1) + ch.bw / 2) - x0), ch.Y(v.low - 0.5) - ch.Y(v.high + 0.5));
-      const line = (p, name, col, dash, from = x0) => { const y = Math.round(ch.Y(p)) + 0.5; g.strokeStyle = col; g.lineWidth = 1.3; g.setLineDash(dash); g.beginPath(); g.moveTo(from, y); g.lineTo(x1, y); g.stroke(); g.setLineDash([]); g.font = `600 11px ${FONT}`; g.fillStyle = col; g.textAlign = 'left'; g.textBaseline = 'bottom'; g.fillText(name, Math.max(4, from + 4), y - 2); }; line(v.high, v.forming ? 'IVB high, forming' : 'IVB high', C.sellInk, [6, 4]); line(v.low, v.forming ? 'IVB low, forming' : 'IVB low', C.buyInk, [6, 4]); if (v.forming) continue; line(v.mid, 'IVB middle', alpha(C.cvd, 0.8), [2, 4]);
+      const line = (p, name, col, dash, from = x0) => { const y = Math.round(ch.Y(p)) + 0.5; g.strokeStyle = col; g.lineWidth = 1.3; g.setLineDash(dash); g.beginPath(); g.moveTo(from, y); g.lineTo(x1, y); g.stroke(); g.setLineDash([]); g.font = `600 11px ${FONT}`; g.fillStyle = col; g.textAlign = 'left'; g.textBaseline = 'bottom'; ch.name(g, name, Math.max(4, from + 4), y); }; line(v.high, v.forming ? 'IVB high, forming' : 'IVB high', C.sellInk, [6, 4]); line(v.low, v.forming ? 'IVB low, forming' : 'IVB low', C.buyInk, [6, 4]); if (v.forming) continue; line(v.mid, 'IVB middle', alpha(C.cvd, 0.8), [2, 4]);
       if (v.brk) { const t = v.brk.side > 0 ? v.up : v.down, k = v.brk.side > 0 ? [v.high, 1] : [v.low, -1], bx = Math.max(0, ch.X(ch.iAt(v.brk.t))); line(k[0] + k[1] * set.protection * v.size, 'Protection', C.up, [8, 4], bx); line(k[0] + k[1] * set.ext * v.size, 'Ext. Avg', C.warm, [8, 4], bx); void t; }
     } void b;
   }

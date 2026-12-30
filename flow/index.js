@@ -5,7 +5,7 @@ import { DIR, OFFLINE } from './config.js';
 import { market, listed } from './markets.js';
 import { Collector } from './collector.js';
 import { Downloads } from './history.js';
-import { dayInfo, folder, tradeFile, writeSafe } from './tradelog.js';
+import { dayInfo, folder, patient, tradeFile, writeSafe } from './tradelog.js';
 import { bookFile, bookInfo, readRange } from './booklog.js';
 import { dayName } from '../public/js/flow/calc/format.js';
 import { Worker } from 'node:worker_threads';
@@ -14,7 +14,7 @@ export const VERSION = 2;
 const send = (res, code, body) => { res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(body)); };
 // One day after the other, each in its own thread.
 let line = Promise.resolve(); const running = new Map();
-const makeDigest = (symbol, day, file) => { const k = symbol + day; if (!running.has(k)) { const p = line.then(() => new Promise((ok, bad) => { const w = new Worker(new URL('./digest-worker.js', import.meta.url), { workerData: { symbol, day } }); w.once('message', v => { writeSafe(file, v); ok(); }); w.once('error', bad); w.once('exit', c => c && bad(new Error('The day could not be summed up'))); })).finally(() => running.delete(k)); running.set(k, p); line = p.catch(() => {}); } return running.get(k); };
+const makeDigest = (symbol, day, file) => { const k = symbol + day; if (!running.has(k)) { const p = line.then(() => new Promise((ok, bad) => { const w = new Worker(new URL('./digest-worker.js', import.meta.url), { workerData: { symbol, day } }); w.once('message', v => { patient(() => writeSafe(file, v)).then(ok, bad); }); w.once('error', bad); w.once('exit', c => c && bad(new Error('The day could not be summed up'))); })).finally(() => running.delete(k)); running.set(k, p); line = p.catch(() => {}); } return running.get(k); };
 const okDay = d => /^\d{4}-\d\d-\d\d$/.test(d || '') && !isNaN(Date.parse(d)), PACKET = 70, MINFREE = 5e9;
 
 // user: folder of the owner's settings. The other helpers belong to server.js, so files are written the same safe way.

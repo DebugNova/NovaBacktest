@@ -66,7 +66,7 @@ class Flow {
 
   // ---- data
   connect() {
-    const C = this.core; this.T = null;
+    const C = this.core; this.T = null; C.on('ivb', d => { this.ivbNow = d.list; }); // comes only when it changes, so a chart that is built later takes it from here
     C.on('market', d => { this.market = d.market; if (this.accKey) this.core.send('acfg', { cfg: this.brokerCfg() }); this.toolKey0 = null; this.pushTools(); }); C.on('vola', d => this.showVola(d.v)); C.on('account', d => this.onAccount(d)); C.on('undone', d => this.undone(d.t)); C.on('profs', d => { const s = d.list.find(x => x.id === 'session'); if (s) this.sessProf = s.f; }); C.on('status', d => { this.status = d; this.showLight(); }); C.on('play', d => { this.playing = d.on; this.showPlay(); this.beat(true); });
     C.on('now', d => { if (d.sym && d.sym !== this.S.market) return; /* the last words of the market before */ this.T = d.t; this.beat(); if (d.price != null && this.refit != null) this.fitChart(d.price); if (d.price != null && d.price !== this.last) { const up = d.price > (this.last ?? d.price); this.last = d.price; this.el.price.textContent = price(d.price, this.market); this.el.price.className = 'fprice ' + (up ? 'up' : 'dn'); } this.gaps = d.gaps; this.tick(); this.distances(); }); C.on('zones', d => { this.zstates = new Map(d.list.map(x => [x[0], x])); this.lists(); this.chart?.draw(); }); C.on('events', d => d.list.forEach(e => this.event(e))); C.on('reset', () => { this.pushZones(true); this.askDays(); });
   }

@@ -8,6 +8,8 @@ export const folder = (symbol, kind) => path.join(DIR, symbol, kind);
 export const tradeFile = (symbol, day) => path.join(folder(symbol, 'trades'), day + '.bin');
 const metaFile = (symbol, day) => path.join(folder(symbol, 'trades'), day + '.json');
 export function writeSafe(file, data) { fs.mkdirSync(path.dirname(file), { recursive: true }); const tmp = file + '.tmp', fd = fs.openSync(tmp, 'w'); try { for (const d of [].concat(data)) fs.writeSync(fd, typeof d === 'string' ? Buffer.from(d) : new Uint8Array(d.buffer, d.byteOffset, d.byteLength)); fs.fsyncSync(fd); } finally { fs.closeSync(fd); } fs.renameSync(tmp, file); }
+// Windows refuses to swap a file while somebody reads it, for example a page that is loading the day. Then it is tried again a moment later.
+export async function patient(f, ms = 30000) { for (const t0 = Date.now(); ;) { try { return f(); } catch (e) { if (!['EPERM', 'EBUSY', 'EACCES'].includes(e.code) || Date.now() - t0 > ms) throw e; await new Promise(r => setTimeout(r, 60)); } } }
 export const readMeta = (symbol, day) => { try { return JSON.parse(fs.readFileSync(metaFile(symbol, day), 'utf8')); } catch { return null; } };
 export const writeMeta = (symbol, day, m) => writeSafe(metaFile(symbol, day), JSON.stringify(m));
 export function readDay(symbol, day) { const b = fs.readFileSync(tradeFile(symbol, day)); return open(b.buffer.slice(b.byteOffset, b.byteOffset + b.length)); }
@@ -43,7 +45,7 @@ export class TradeLog {
   }
   // Put missing older trades of one day into its file.
   merge(day, trades) {
-    if (!trades.length) return; this.flush(); const name = dayName(day), mine = this.f?.day === day, keep = [this.lastId, this.lastT]; if (mine) this.close(); mergeDay(this.mk, name, trades); if (mine) { this.openDay(day); [this.lastId, this.lastT] = keep; }
+    if (!trades.length) return; this.flush(); const name = dayName(day), mine = this.f?.day === day, keep = [this.lastId, this.lastT]; if (mine) this.close(); try { mergeDay(this.mk, name, trades); } finally { if (mine) { this.openDay(day); [this.lastId, this.lastT] = keep; } }
   }
   close() { if (this.f) { fs.closeSync(this.f.fd); this.f = null; } }
 }
