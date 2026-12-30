@@ -1,7 +1,7 @@
 // CVD, VWAP, big trades and the opening range. Each one reads on from where it stopped.
 import { TMASK, SELL } from './format.js';
 import { sessionAt, nyTime } from './sessions.js';
-import { profileOf, valueArea } from './profile.js';
+import { profileOf, valueArea, autoGroup } from './profile.js';
 
 const col = n => new Float64Array(n);
 class Follow { // values per candle, growing with the candles
@@ -62,8 +62,8 @@ export const IVB = { minutes: 30, hour: 9.5, protection: 0.63, ext: 1.59, share:
 // The opening range of the New York day that contains t. `now` is the current moment: before the range is complete there is no result.
 export function ivb(tape, t, now, set = {}) {
   const { minutes, hour, protection, ext, share } = { ...IVB, ...set }, from = nyTime(t, hour), to = from + minutes * 60000; if (now < to) return null; const a = tape.find(from), b = tape.find(to); if (a >= b) return null;
-  const rows = profileOf(tape, a, b).rows(set.group || 1), va = valueArea(rows, share); let hi = -Infinity, lo = Infinity; for (const [f, i, j] of tape.segs(a, b)) for (let k = i * 4; k < j * 4; k += 4) { const p = f.rows[k + 2]; if (p > hi) hi = p; if (p < lo) lo = p; } const size = hi - lo;
-  return { from, to, high: hi, low: lo, mid: (hi + lo) / 2, size, val: va.val, poc: va.poc, vah: va.vah, up: [hi + protection * size, hi + ext * size], down: [lo - protection * size, lo - ext * size], first: b };
+  const G = set.group === 'auto' ? autoGroup(tape.price(a)) : set.group || 1, rows = profileOf(tape, a, b).rows(G), va = valueArea(rows, share); let hi = -Infinity, lo = Infinity; for (const [f, i, j] of tape.segs(a, b)) for (let k = i * 4; k < j * 4; k += 4) { const p = f.rows[k + 2]; if (p > hi) hi = p; if (p < lo) lo = p; } const size = hi - lo;
+  return { from, to, high: hi, low: lo, mid: (hi + lo) / 2, size, val: va.val, poc: va.poc, vah: va.vah + G - 1, group: G, up: [hi + protection * size, hi + ext * size], down: [lo - protection * size, lo - ext * size], first: b };
 }
 // First finished candle that started after the range and closed outside: { side, bar } or null.
 export function ivbBreak(bars, closed, v) { for (let b = Math.max(0, bars.find(v.to - 1)); b < closed; b++) { if (bars.slot(b) < v.to) continue; if (bars.c[b] > v.high) return { side: 1, bar: b }; if (bars.c[b] < v.low) return { side: -1, bar: b }; } return null; }

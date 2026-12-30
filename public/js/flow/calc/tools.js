@@ -45,7 +45,7 @@ export function bigFilter(desk, pct) {
 }
 // Opening ranges of all New York days on the tape, with the break by a finished one-minute candle.
 export function openings(desk, set) {
-  const out = [], T = desk.tape, B = desk.m1; if (!T.n) return out; const s = { ...IVB, ...set }, closed = B.closed(desk.t), store = desk.ivbs; const key = JSON.stringify(s); if (store.key !== key) { store.key = key; store.map = new Map(); }
+  const out = [], T = desk.tape, B = desk.m1; if (!T.n) return out; const s = { group: 'auto', ...IVB, ...set }, closed = B.closed(desk.t), store = desk.ivbs; const key = JSON.stringify(s); if (store.key !== key) { store.key = key; store.map = new Map(); }
   for (let t = nyTime(T.time(0), s.hour); t <= desk.t; t = nyTime(t + 26 * 36e5, s.hour)) { if (t < T.time(0) - 60000) continue; let v = store.map.get(t); if (!v) { v = ivb(T, t, desk.t, s); if (!v) { const a = T.find(t); if (a < T.n) { let hi = -Infinity, lo = Infinity; for (let b = Math.max(0, B.find(t)); b < B.n; b++) if (B.slot(b) >= t) { hi = Math.max(hi, B.h[b]); lo = Math.min(lo, B.l[b]); } if (isFinite(hi)) out.push({ from: t, to: t + s.minutes * 60000, high: hi, low: lo, forming: true }); } continue; } store.map.set(t, v); } if (!v.brk) { const next = nyTime(t + 26 * 36e5, s.hour); let c = closed; while (c > 0 && B.slot(c - 1) >= next) c--; const k = ivbBreak(B, c, v); if (k) v.brk = { side: k.side, t: B.slot(k.bar) + 60000 }; } out.push(v); }
   return out;
 }

@@ -7,6 +7,7 @@ import { ProfileLayer, ptype } from './proflayer.js';
 import { SESSIONS } from './calc/sessions.js';
 import { ToolLayer } from './toollayer.js';
 import { OrderLayer } from './trading.js';
+import { SetupLayer } from './setupview.js';
 import { short } from './fmt.js';
 
 export const START = { utc: 'UTC midnight', cash: 'New York open 9:30', futures: '18:00 New York', all: 'Never' };
@@ -17,7 +18,7 @@ const nice = x => { const p = 10 ** Math.floor(Math.log10(Math.max(1, x))); retu
 
 export class ChartPanel {
   constructor(flow, p) {
-    this.flow = flow; this.p = p; this.cfg = flow.S.chart; p.body.classList.add('chartbody'); this.ch = new FlowChart(flow, 'main', p.body, this.cfg); this.draw = new DrawLayer(flow, this.ch); this.prof = new ProfileLayer(flow, this.ch); this.tools = new ToolLayer(flow, this.ch); this.orders = new OrderLayer(flow, this.ch); this.ch.hideCandles = flow.S.prof.hideCandles; this.ch.onclick = p => { this.tools.click(p); }; this.bar = h('div', { class: 'fstyle', role: 'toolbar', 'aria-label': 'Drawing' }); p.body.append(this.bar); flow.chart = this.ch; flow.chartPanel = this; this.ch.oncontext = (q, e) => this.context(q, e); this.ch.ondouble = () => {}; flow.extend?.(this); this.head();
+    this.flow = flow; this.p = p; this.cfg = flow.S.chart; p.body.classList.add('chartbody'); this.ch = new FlowChart(flow, 'main', p.body, this.cfg); this.draw = new DrawLayer(flow, this.ch); this.prof = new ProfileLayer(flow, this.ch); this.tools = new ToolLayer(flow, this.ch); this.orders = new OrderLayer(flow, this.ch); this.setups = new SetupLayer(flow, this.ch); this.ch.hideCandles = flow.S.prof.hideCandles; this.ch.onclick = p => { this.setups.click(p) || this.tools.click(p); }; this.bar = h('div', { class: 'fstyle', role: 'toolbar', 'aria-label': 'Drawing' }); p.body.append(this.bar); flow.chart = this.ch; flow.chartPanel = this; this.ch.oncontext = (q, e) => this.context(q, e); this.ch.ondouble = () => {}; flow.extend?.(this); this.head();
   }
   destroy() { this.tools.destroy(); this.prof.destroy(); this.ch.destroy(); if (this.flow.chart === this.ch) { this.flow.chart = null; this.flow.chartPanel = null; } }
   marks(quiet) { this.ch.draw(); this.styleBar(); if (quiet) { clearTimeout(this.askT); this.askT = setTimeout(() => this.prof.ask(), 40); } else this.prof.ask(); }

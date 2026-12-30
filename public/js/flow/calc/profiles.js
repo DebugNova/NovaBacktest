@@ -1,10 +1,9 @@
 // All profiles the view asks for: session, week, composite, visible range, from A to B. Old days come from their short form, the rest from the tape.
-import { Profile, valueArea, lowVolumeNode, deltaPeak, shape, compareDays, ledges } from './profile.js';
+import { Profile, valueArea, lowVolumeNode, deltaPeak, shape, compareDays, ledges, autoGroup, NICE } from './profile.js';
 import { addDigest, digestRange, HALF } from './digest.js';
 import { sessionAt, lastSession, label } from './sessions.js';
-const NICE = [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 5000, 10000];
-// Row height that fits the market: about one ten-thousandth of the price.
-export const autoGroup = price => NICE.reduce((a, b) => Math.abs(b - price * 1e-4) < Math.abs(a - price * 1e-4) ? b : a);
+// Suggestion for the day from finished sessions: the last one against the one before. Equal value keeps the older direction.
+export function hintOf(list) { const l = list.filter(d => !d.live); if (l.length < 2) return null; const d = l.at(-1); let bias = d.cmp === 'long' || d.cmp === 'short' ? d.cmp : 'undecided'; if (d.cmp === 'same') bias = l.findLast(x => x.cmp === 'long' || x.cmp === 'short')?.cmp || 'undecided'; return { bias, cmp: d.cmp, day: d }; }
 export function facts(prof, { group = 1, share = 0.7, bars } = {}) {
   const rows = prof.rows(group), va = valueArea(rows, share); if (!va) return null; const all = Math.max(1, Math.ceil(rows.p.length / 600)), g2 = group * all, show = all > 1 ? prof.rows(g2) : rows; void bars;
   return { rows: { p: Int32Array.from(show.p), v: Float64Array.from(show.v), d: Float64Array.from(show.d), g: g2 }, group, val: va.val, poc: va.poc, vah: va.vah, total: va.total, lvn: lowVolumeNode(rows, share), peakBuy: deltaPeak(rows, 1), peakSell: deltaPeak(rows, -1), shape: shape(rows, share), low: rows.p[0], high: rows.p.at(-1) + group - 1, ledges: ledges(rows).slice(0, 6) };
@@ -27,7 +26,7 @@ export class Profiles {
   }
   // The last n sessions up to now, oldest first. Days that are not stored are left out.
   list(kind, n) {
-    const out = [], now = this.desk.t, have = t => { const d = Math.floor(t / 864e5) * 864e5; return d >= this.tapeFrom() ? true : !!this.dig.get(d); }; let s = this.desk.tape.n ? lastSession(kind, now) : null; for (let k = 0; s && out.length < n && k < n * 2 + 8; k++) { if (have(s.from) && have(Math.min(now, s.to - HALF))) out.unshift(s); s = lastSession(kind, s.from - 1); if (s && s.from < this.oldest()) break; } return out;
+    const out = [], now = this.desk.t, have = t => { const d = Math.floor(t / 864e5) * 864e5; return d >= this.tapeFrom() ? true : !!this.dig.get(d); }; let s = now && (this.desk.tape.n || this.dig.size) ? lastSession(kind, now) : null; for (let k = 0; s && out.length < n && k < n * 2 + 8; k++) { if (have(s.from) && have(Math.min(now, s.to - HALF))) out.unshift(s); s = lastSession(kind, s.from - 1); if (s && s.from < this.oldest()) break; } return out;
   }
   oldest() { let o = this.tapeFrom(); for (const d of this.dig.keys()) o = Math.min(o, d); return o; }
   // Sessions side by side for the bias. joins: starts of sessions that belong to the one before.
@@ -37,4 +36,4 @@ export class Profiles {
       f = { ...f, cmp: prev ? compareDays(prev, f, f.close) : null }; prev = f; out.push(f); } return out;
   }
 }
-export { sessionAt };
+export { sessionAt, autoGroup, NICE };

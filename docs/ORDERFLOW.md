@@ -56,6 +56,13 @@ Tools read on from where they stopped (`update(tape)`), so a new trade never rec
 - `journal.js`, `calc/report.js`: journal and statistics. File `userdata/flow/journal.json`, pictures in `userdata/flow/shots/`.
 - A new replay day is a new run (`S.runNo`). Going back in the same run takes its later trades out of the journal.
 
+## Setups
+
+- `calc/assist.js`: the assistant, runs in the worker beside the desk and in Node. It works in steps of one full second, so the size of the clock steps changes nothing. `calc/setups/`: one module per setup, `index.js` holds rules, start values and the meaning of each setting.
+- `setupview.js`: panel, chart layer, alerts, settings, log. `guide.js`, `schemes.js`: help pages.
+- Bias comes from the notes of the day, else from the suggestion (`hintOf()`). Setups against it are grey and silent. The app never sends an order by itself.
+- What is left to build: `docs/ORDERFLOW-NEXT.md`.
+
 ## Checks by hand (use the internet)
 
 `node tools/flow/check-day.mjs BTCUSDT 2026-12-28`, `node tools/flow/check-live.mjs BTCUSDT`, `node tools/flow/speed.mjs BTCUSDT 2026-12-28`, `node tools/flow/compare-python.mjs`.

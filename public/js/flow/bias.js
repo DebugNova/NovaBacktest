@@ -7,6 +7,7 @@ import { drawProfile } from './proflayer.js';
 import { ZKIND } from './drawlayer.js';
 import { price as fmtPrice, short } from './fmt.js';
 import { lastSession, label, SESSIONS } from './calc/sessions.js';
+import { hintOf } from './calc/profiles.js';
 import { dayMs } from './calc/format.js';
 
 const hid = f => f.hidden;
@@ -86,5 +87,5 @@ export const biasMethods = {
   async dayNotes() { const k = this.S.market; if (this.notesOf !== k) { this.notesOf = k; this.notes = api('flow/store/days-' + k).then(x => x.days || {}, () => ({})); } return this.notes; },
   async saveDayNote(d, n) { const all = await this.dayNotes(); all[d] = { ...all[d], ...n }; api('flow/store/days-' + this.S.market, 'PUT', { v: 1, days: all }).catch(e => toast('Notes not saved: ' + e.message, 'bad')); this.onbias?.(); },
   // Only finished sessions count: the last one against the one before.
-  biasHint() { const l = (this.daysPanel?.list || this.dayList || []).filter(d => !d.live); if (l.length < 2) return null; const d = l.at(-1), S = { P: 'P shape', b: 'b shape', D: 'balanced' }[d.shape]; const W = { long: 'Value moved higher', short: 'Value moved lower', same: 'Value stayed at the same height', undecided: 'Mixed picture' }[d.cmp]; let bias = d.cmp === 'long' || d.cmp === 'short' ? d.cmp : 'undecided'; if (d.cmp === 'same') { const e = [...l].reverse().find(x => x.cmp === 'long' || x.cmp === 'short'); bias = e ? e.cmp : 'undecided'; } return { bias, text: `${W} on ${short2(d.last || d.name)}, ${S}. Suggestion: ${bias}.`, day: d }; },
+  biasHint() { const r = hintOf(this.daysPanel?.list || this.dayList || []); if (!r) return null; const S = { P: 'P shape', b: 'b shape', D: 'balanced' }[r.day.shape], W = { long: 'Value moved higher', short: 'Value moved lower', same: 'Value stayed at the same height', undecided: 'Mixed picture' }[r.cmp]; return { bias: r.bias, text: `${W} on ${short2(r.day.last || r.day.name)}, ${S}. Suggestion: ${r.bias}.`, day: r.day }; },
 };

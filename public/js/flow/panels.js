@@ -5,6 +5,7 @@ import { VolaPanel } from './toolwin.js';
 import { OrderPanel, OrdersView } from './trading.js';
 import { HeatPanel } from './heatview.js';
 import { LadderPanel, TapePanel, PressurePanel } from './bookpanels.js';
+import { SetupsPanel } from './setupview.js';
 export const PANELS = {
   days: { title: 'Daily profiles', build: (f, p) => new DaysPanel(f, p), hint: 'One volume profile per day will stand here, so you can see where value moves.' },
   composite: { title: 'Composite', build: (f, p) => new CompositePanel(f, p), hint: 'The profile of several days together will stand here.' },
@@ -12,7 +13,7 @@ export const PANELS = {
   bias: { title: 'Bias of the day', build: (f, p) => new BiasPanel(f, p), hint: 'Long, short or undecided, with your notes for the day.' },
   chart: { title: 'Chart', build: (f, p) => new ChartPanel(f, p), hint: 'Candles and footprint will run here, with volume, delta and CVD below.' },
   order: { title: 'Paper order', build: (f, p) => new OrderPanel(f, p), hint: 'Paper orders with risk in money and a daily loss limit will be placed here.' },
-  checklist: { title: 'Checklist', hint: 'The rules of the active setup will be ticked off here.' },
+  checklist: { title: 'Setups', build: (f, p) => new SetupsPanel(f, p), hint: 'The setups that are possible now, with their rules.' },
   heatmap: { title: 'Heatmap', build: (f, p) => new HeatPanel(f, p), hint: 'Waiting orders over time will glow here, with the trades as bubbles.' },
   pressure: { title: 'CVD and volume', build: (f, p) => new PressurePanel(f, p), hint: 'Buying and selling pressure below the heatmap.' },
   ladder: { title: 'Order book', build: (f, p) => new LadderPanel(f, p), hint: 'The waiting orders at every price will stand here.' },
@@ -23,6 +24,6 @@ export const PANELS = {
 export const SIDE = {
   levels: { title: 'Levels', icon: 'fib', build: (f, p) => new LevelList(f, p), hint: 'Every level with its distance to price will be listed here.' },
   zones: { title: 'Zones', icon: 'rect', build: (f, p) => new ZoneList(f, p), hint: PANELS.zones.hint },
-  checklist: { title: 'Checklist', icon: 'check', hint: PANELS.checklist.hint },
+  checklist: { title: 'Setups', icon: 'check', build: (f, p) => new SetupsPanel(f, p), hint: PANELS.checklist.hint },
   orders: { title: 'Orders', icon: 'order', build: (f, p) => new OrdersView(f, p), hint: 'Open paper orders and positions will be listed here.' },
 };

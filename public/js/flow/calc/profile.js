@@ -1,5 +1,8 @@
 // Volume profile: how much traded at each price.
 import { SELL } from './format.js';
+export const NICE = [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 5000, 10000];
+// Row height that fits the market: about one ten-thousandth of the price.
+export const autoGroup = price => NICE.reduce((a, b) => Math.abs(b - price * 1e-4) < Math.abs(a - price * 1e-4) ? b : a);
 export class Profile {
   constructor() { this.lo = 0; this.buy = new Float64Array(0); this.sell = new Float64Array(0); this.n = 0; }
   room(p) { // make place for price p, with some spare on that side
@@ -31,6 +34,8 @@ export function lowVolumeNode(rows, share = 0.7, most = 0.35) {
 }
 // Price where buyers (+1) or sellers (-1) were most aggressive.
 export function deltaPeak({ p, d }, side) { let b = 0; for (let i = 1; i < d.length; i++) if (d[i] * side > d[b] * side) b = i; return p.length ? p[b] : null; }
+// The delta peak and the rows around it that hold at least `share` of its delta (F05).
+export function deltaZone({ p, d, g = 1 }, side, share = 0.6) { if (!p.length) return null; let i = 0; for (let k = 1; k < d.length; k++) if (d[k] * side > d[i] * side) i = k; const need = d[i] * side * share; let a = i, b = i; while (a > 0 && d[a - 1] * side >= need && p[a] - p[a - 1] === g) a--; while (b < p.length - 1 && d[b + 1] * side >= need && p[b + 1] - p[b] === g) b++; return { lo: p[a], hi: p[b] + g - 1, peak: p[i] }; }
 // Volume ledge (mine): within `near` rows volume falls from at least `high` to at most `low` of the largest row. side +1: thin above, -1: thin below.
 export function ledges({ p, v }, { high = 0.6, low = 0.2, near = 3 } = {}) {
   const top = Math.max(0, ...v), out = []; for (let i = 0; i < p.length; i++) { if (v[i] < high * top) continue; for (const s of [1, -1]) { let thin = 0; for (let k = 1; k <= near; k++) { const x = v[i + s * k]; if (x === undefined || x >= high * top) { thin = 0; break; } if (x <= low * top) { thin = k; break; } } if (thin) out.push({ price: p[i], side: s }); } } return out;
