@@ -71,17 +71,19 @@ export class Collector extends EventEmitter {
   }
 
   // ---- order book
-  hole() { const t = Math.round(this.now() + this.skew); this.books.gap(t); this.emit('bookgap', t); }
+  hole() { const t = Math.round(this.now() + this.skew); this.holeT = t; this.books.gap(t); this.emit('bookgap', t); }
   async loadBook(why) {
     if (this.loading) return; this.loading = true; if (this.state.book === 'live') this.hole(); this.set('book', 'reconnecting'); this.why = why;
     try {
       for (let i = 0; i < 30 && !this.sync.buf.length && this.running; i++) await new Promise(r => setTimeout(r, 50)); // the changes must already be flowing
       const s = await this.ask(`depth?symbol=${this.mk.symbol}&limit=1000`, 20, true); if (!this.running) return; const side = a => a.map(([p, q]) => [toTicks(p, this.mk), toLots(q, this.mk)]);
-      this.loading = false; if (this.sync.snapshot({ id: s.lastUpdateId, bids: side(s.bids), asks: side(s.asks) })) { this.set('book', 'live'); this.books.minute = 0; this.emit('bookreset'); }
+      this.loading = false; if (this.sync.snapshot({ id: s.lastUpdateId, bids: side(s.bids), asks: side(s.asks) })) { this.set('book', 'live'); this.books.minute = 0; if (this.record()) this.books.picture(this.sync.book, this.pictureT()); this.emit('bookreset'); }
     } catch { setTimeout(() => this.running && this.state.book !== 'live' && this.loadBook('Try again'), 3000).unref?.(); } finally { this.loading = false; }
   }
+  // A whole book carries the time of the last change it holds. The page and the recording use the same, so a replay starts after a gap in the same moment as live did.
+  pictureT() { return Math.max(this.bookT || Math.round(this.now() + this.skew), this.holeT || 0); }
   onBook(x) {
     if (x.e && x.e !== 'depthUpdate') return; const side = a => a.map(([p, q]) => [toTicks(p, this.mk), toLots(q, this.mk)]), e = { U: x.U, u: x.u, pu: x.pu, t: x.T || x.E, bids: side(x.b), asks: side(x.a) };
-    if (!this.sync.event(e)) return; const [b, a] = this.sync.book.best(); if (b >= a) return this.sync.lost('Bid above ask'); if (this.record()) this.books.change(this.sync.book, e); this.emit('book', e);
+    this.bookT = Math.max(this.bookT || 0, e.t); if (!this.sync.event(e)) return; const [b, a] = this.sync.book.best(); if (b >= a) return this.sync.lost('Bid above ask'); if (this.record()) this.books.change(this.sync.book, e); this.emit('book', e);
   }
 }

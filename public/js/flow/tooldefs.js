@@ -7,6 +7,6 @@ export const TOOLDEF = {
   ivb: { name: 'Opening range (IVB)', about: 'High, low and middle of the first 30 minutes, targets after a break.', def: { on: true, minutes: 30, hour: 9.5, protection: 0.63, ext: 1.59, days: 1 } },
   framing: { name: 'Candle framing', about: 'Profile, POC and value area of every candle. Made for range candles.', def: { on: false, group: 0, line: true, numbers: true, marks: true, back: 2 } },
   hints: { name: 'Pattern hints', about: 'Small letters for absorption, exhaustion and hidden pressure. Only hints.', def: { on: false, absorption: true, initiative: true, exhaustion: true, cvdAbsorption: true, hidden: true, dominant: true, factor: 2 } },
-  effort: { name: 'Effort zones (experiment)', about: 'Experiment, not his formula. Works on range candles.', def: { on: false, n: 50, run: 3 } },
+  effort: { name: 'Effort zones (experiment)', about: 'Experiment, not the original formula. Works on range candles.', def: { on: false, n: 50, run: 3 } },
 };
 export const toolDefaults = () => ({ order: Object.keys(TOOLDEF), ...Object.fromEntries(Object.entries(TOOLDEF).map(([k, t]) => [k, structuredClone(t.def)])) });

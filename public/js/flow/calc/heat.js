@@ -14,9 +14,10 @@ export class Heat {
   load(e) { this.book.load([], []); this.B.fill(0); this.A.fill(0); let hi = 0; for (const [p] of e.bids) if (p > hi) hi = p; this.ref = Math.floor(hi / this.g); for (const [p, s] of e.bids) if (s) this.put(1, p, s); for (const [p, s] of e.asks) if (s) this.put(-1, p, s); }
   event(e) {
     if (e.none) { this.on = false; this.next = null; return; }
-    if (e.t < this.t && !e.full) return; // already part of the picture
-    if (e.gap) { this.upTo(e.t); if (this.on) this.gapFrom = Math.max(this.next ?? 0, Math.ceil(e.t / STEP) * STEP); this.on = false; return; }
-    if (!this.on) { if (!e.full) return; const n = Math.ceil(e.t / STEP) * STEP; if (this.gapFrom != null && n > this.gapFrom) this.out.push({ gap: true, t: this.gapFrom, to: n }); this.gapFrom = null; this.on = true; this.next = n; this.watch.wall.clear(); } else this.upTo(e.t);
+    // Already part of the picture. Only a gap may come late: live learns of it after the last change. Columns drawn since then get the gap over them, like in a replay.
+    if (e.t < this.t && !e.full && !(e.gap && this.on && e.t > this.start - STEP)) return;
+    if (e.gap) { this.upTo(e.t); if (this.on) this.gapFrom = Math.max(this.start ?? 0, Math.ceil(e.t / STEP) * STEP); this.on = false; return; }
+    if (!this.on) { if (!e.full) return; const n = Math.ceil(e.t / STEP) * STEP; if (this.gapFrom != null && n > this.gapFrom) this.out.push({ gap: true, t: this.gapFrom, to: n }); this.gapFrom = null; this.on = true; this.next = this.start = n; this.watch.wall.clear(); } else this.upTo(e.t);
     if (e.full) this.load(e); else { for (const [p, s] of e.bids) this.put(1, p, s); for (const [p, s] of e.asks) this.put(-1, p, s); } this.t = Math.max(this.t, e.t);
   }
   // A column shows the book after all changes up to and including its time.

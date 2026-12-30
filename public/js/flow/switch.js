@@ -18,7 +18,11 @@ export function rememberFace(app) {
     try { const s = await api('flow/settings'); if (!isFlow() && s.v && (s.face !== 'candles' || s.candlesAt !== lastCandles)) await api('flow/settings', 'PUT', { ...s, face: 'candles', candlesAt: lastCandles }); } catch { /* not important enough to disturb */ }
   }, 400);
 }
-export const flipFace = () => { location.hash = isFlow() ? lastCandles : '#/flow'; };
+// Market and moment on the screen when the candle view is left, so the order flow view can offer the same. Only reads.
+let seen = null;
+function look() { seen = null; try { const a = globalThis.app, c = a?.active, S = c?.series, id = a?.ses && (c?.cfg?.sym || a.ses.symbol); if (id && S?.n) seen = { id, t: S.time(Math.max(0, Math.min(S.n - 1, Math.floor(c.right ?? S.n - 1)))) * 1000 }; } catch { /* only an offer */ } }
+export const takeSeen = () => { const s = seen; seen = null; return s; };
+export const flipFace = () => { if (!isFlow()) look(); location.hash = isFlow() ? lastCandles : '#/flow'; };
 
 export function faceSwitch() {
   const on = isFlow(), b = (t, me, tip) => h('button', { type: 'button', class: me ? 'on' : '', 'aria-pressed': String(me), title: tip, 'aria-label': t, onclick: () => { if (!me) flipFace(); } }, t);

@@ -23,3 +23,10 @@ test('a new day never shows the setups of the day before', async () => {
   const stale = []; P.onnow = () => { if (P.t === T && P.v && Math.abs(P.v.t - T) > 1000 && !P.v.busy) stale.push(P.v.t); };
   await w.ask('replay', { symbol: 'BTCUSDT', day: '2026-01-08', t: T, back: 1 }); await until(() => P.t === T && P.v && !P.v.busy && P.v.t >= T - 1000); P.onnow = null; assert.deepEqual(stale, []); assert.equal(P.v.t, T);
 });
+
+// Three days of one-second candles once stopped all calculations for seven seconds when the heatmap was opened.
+test('the second candles below the heatmap do not cost candle tools', async () => {
+  const seen = { bars: new Set(), tools: new Set() }, offs = ['bars', 'tools'].map(k => w.on(k, d => seen[k].add(d.id)));
+  w.send('chart', { id: 'main', cfg: { kind: 'time', size: 60000, cvd: { start: 'utc' }, vwap: [] } }); w.send('chart', { id: 'sec', cfg: { kind: 'time', size: 1000, cvd: { start: 'utc' }, vwap: [] } });
+  await until(() => seen.bars.has('sec') && seen.tools.has('main')); await wait(150); for (const f of offs) f?.(); assert.deepEqual([...seen.tools], ['main']);
+});

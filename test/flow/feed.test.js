@@ -32,3 +32,10 @@ test('live: trades that arrive while the day loads are neither lost nor doubled'
   const s = sink(), f = new Feed(s, { get, Source: Src, now: () => now }); await f.live('BTCUSDT', 1); H.es.say('hello', { now, market: { ...mk } }); const last = 26000 + 3999; H.es.say('trades', [last - 1, now, 480000, 5, last, now, 480000, 5, last + 1, now, 480001, -7]); await new Promise(r => setTimeout(r, 80)); H.es.say('trades', [last + 1, now, 480001, -7, last + 2, now, 480002, 3]);
   assert.equal(s.last, last + 2); assert.equal(s.n, 20000 + 4000 + 2); f.close();
 });
+// The whole book comes only once. When it came before the stored trades were read, live stayed without a book after a replay.
+test('live: an order book that arrives while the day loads is not lost', async () => {
+  const now = D + 2 * DAY - 1000 * 3600, H = {}; class Src { constructor() { H.es = this; this.f = {}; } addEventListener(k, f) { this.f[k] = f; } say(k, d) { this.f[k]({ data: JSON.stringify(d) }); } close() {} }
+  const s = sink(), seen = [], reset = s.reset; s.reset = i => { seen.push('reset'); reset.call(s, i); }; s.book = e => seen.push(e.full ? 'full' : e.gap ? 'gap' : 'change'); const f = new Feed(s, { get, Source: Src, now: () => now });
+  await f.live('BTCUSDT', 1); H.es.say('hello', { now, market: { ...mk } }); H.es.say('book', { full: true, t: now, b: [480000, 5], a: [480001, 6] }); H.es.say('book', { ev: [[now + 100, [480000, 4], []]] }); await new Promise(r => setTimeout(r, 200));
+  assert.deepEqual(seen, ['reset', 'full', 'change']); H.es.say('book', { ev: [[now + 200, null]] }); assert.equal(seen.at(-1), 'gap'); f.close();
+});

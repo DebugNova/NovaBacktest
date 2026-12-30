@@ -16,6 +16,25 @@ Press **Live** at the top for moving candles: forex, indices, metals and crypto,
 - The page only reads prices and open trades. It cannot place orders.
 - If a market is not found, add your broker's name for it in `config.json` under `live`, `names`.
 
+## Order flow
+
+Press **Order flow** at the top (or Alt+O) for the second view: who buys and who sells, trade by trade. It uses free data of Binance futures, for example BTCUSDT. It is for paper trading only and cannot send real orders.
+
+First time: press **New here? Two minute tour** at the bottom. It loads five days and ends with your first paper trade.
+
+- **Workspaces** (1, 2, 3): Bias with profiles day by day, Execution with footprint, delta, CVD and paper orders, Liquidity with heatmap, order book and trades.
+- **Live or replay**: live needs the internet. Replay plays stored days trade by trade, up to 400 times as fast, and never shows anything of the future. Past days are free (Market data, D). Past order books cannot be downloaded, only recorded while the server window is open.
+- **Setups** (F explains them): nine setups check their rules by themselves and report when one is ready. They never send an order.
+- **Backtest** (K): tests the setups on all stored days, with fees and slippage. It shows how sure the numbers are, compares them with a coin, and keeps the newest fifth of the days locked for one final check. Every trade opens in replay.
+- **Morning and evening** (Shift+M): levels of yesterday, bias, zones, loss limit and checklist. In the evening the trades, a note, and what you repeated.
+- **Templates** (P): ready views for Bias, Opening, Scalping, Range 40, Candle framing and Liquidity, and your own.
+- **Second screen**: the three dots of a panel, "In its own window". It follows the clock, the crosshair and your drawings.
+- **Search** (Ctrl+K or /): everything the view can do.
+- **Look**: settings have a light look and colours for red-green weakness.
+- **Backup**: settings, "Backup and restore". Market data is not in it, it can be downloaded again.
+
+Numbers of the setups are start values, not proven ones. Run the backtest before you trust any of them. Without the page: `node tools/flow/backtest.mjs BTCUSDT`.
+
 ## Data
 
 - Price data is not part of this repository. It is read from the folder set in `config.json` (`dataDir`, full path or relative to this folder), laid out as `EURUSD/2025/EURUSD_1m_2025.csv`. The first start converts it into `cache/`, which takes a few seconds. New or changed CSV files are picked up at the next start.
@@ -50,10 +69,10 @@ Press F for focus mode. Drag the borders between charts, the replay bar and the 
 
 ## Your work
 
-Sessions, drawings and settings are saved in `userdata/`. Copy that folder to back them up.
+Sessions, drawings and settings are saved in `userdata/`. Copy that folder to back them up. The order flow view also has its own backup in its settings.
 
 ## Tests
 
 `npm test` checks the calculations. `npm install` once, then `npm run test:browser` checks the app in Chrome.
 
-Notes for developers are in `CLAUDE.md` and `docs/`.
+Notes for developers are in `CLAUDE.md` and `docs/`. The order flow view: `docs/ORDERFLOW.md`.

@@ -28,7 +28,7 @@ Work is on the local git branch `order-flow`. Nothing is pushed to GitHub.
 | 8 | Heatmap and order book | built, checks open | 2026-12-30 | Live and replay give identical columns. Two-hour run missing, see open checks |
 | 9 | Setup assistant | built, checks open | 2026-12-30 | See docs/ORDERFLOW-NEXT.md |
 | 10 | Automatic backtest | built, first real results missing | 2026-12-30 | Needs a run on the owner's computer, see docs/ORDERFLOW-NEXT.md |
-| 11 | Finish | open | | |
+| 11 | Finish | built, check in real Chrome missing | 2026-12-30 | See docs/ORDERFLOW-NEXT.md |
 | 12 | Nasdaq, S&P, currency futures | open | | Needs bought data |
 | 13 | Real orders | open | | Only when the owner clearly asks for it |
 
@@ -59,6 +59,7 @@ Work is on the local git branch `order-flow`. Nothing is pushed to GitHub.
 
 ## Log
 
+- 2026-12-30, phase 11: templates, second window, morning and evening, search, tour, jump between the views, backup, clean-up, light look, colours for red-green weakness, README. 157 unit tests pass, only the one that needs the EURUSD files fails. No Chrome here: suites ran on a stand-in page. Three faults around the live order book found and fixed.
 - 2026-12-30, phase 8: heatmap with WebGL, ladder, list of trades, CVD and volume on the same time axis. Checked automatically: the last column of the map, the ladder and the stored book show the same sizes; 25 columns of a replay are identical to the live ones, bit by bit.
   - Marks checked by hand on 25 places of BTC and ETH, 09:32 to 10:33 UTC, a quiet night hour in New York. First version: 10 of 12 "fresh reloads" were wrong, 4 too old (up to 157 s) and 6 far from price. The rule now demands that they appear within seconds right behind the move. After that 2 are left, both real (23 times the usual size, one row from price). Price did nothing special after them.
   - Walls 20 of 20 fit the rule (at least 4 times the usual size for 30 s). For BTC they were $85 to $185 away from price. Eaten 2 of 2 fit, the traded amount explains most of the size. Possible spoof 1 of 1 fits the rule, whether it was one cannot be known. Flip and iceberg guess did not appear in this hour, only in tests.

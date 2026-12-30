@@ -3,6 +3,7 @@ import { h, put, ibtn, menu } from '../ui.js';
 import { anim, tween, flip } from '../motion.js';
 import { visible, drag, swap, leaves, WORKSPACES } from './layout.js';
 import { PANELS } from './panels.js';
+import { OWN } from './link.js';
 
 export class Workspace {
   constructor(flow, host) { this.flow = flow; this.host = host; this.live = new Map(); this.id = null; }
@@ -49,8 +50,9 @@ export class Workspace {
   show(id) { this.change(() => { this.L.max = null; this.L.hidden = this.L.hidden.filter(x => x !== id); }); }
   reset() { this.change(() => { this.flow.S.layouts[this.id] = { tree: structuredClone(WORKSPACES[this.id].tree), hidden: [], max: null }; }); }
   options(id, at) {
+    if (this.flow.win) { const m = this.live.get(id)?.view?.menu?.() || []; return menu(at, [...m, m.length ? '-' : null, { label: 'Back to the main window', icon: 'back', act: () => close() }]); }
     const L = this.L, others = leaves(L.tree).filter(x => x !== id && !L.hidden.includes(x)), extra = this.live.get(id)?.view?.menu?.() || [];
-    menu(at, [...extra, extra.length ? '-' : null, { label: L.max ? 'Back to all panels' : 'Enlarge', icon: 'big', key: 'Double-click', act: () => this.enlarge(id) }, { label: 'Hide', icon: 'eyeoff', act: () => this.hide(id) }, ...(L.max ? [] : [{ head: 'Swap places with' }, ...others.map(x => ({ label: PANELS[x].title, act: () => this.swap(id, x) }))])]);
+    menu(at, [...extra, extra.length ? '-' : null, { label: L.max ? 'Back to all panels' : 'Enlarge', icon: 'big', key: 'Double-click', act: () => this.enlarge(id) }, OWN[id] && !this.flow.win ? { label: 'In its own window', icon: 'copy', act: () => this.flow.popOut(id) } : null, { label: 'Hide', icon: 'eyeoff', act: () => this.hide(id) }, ...(L.max ? [] : [{ head: 'Swap places with' }, ...others.map(x => ({ label: PANELS[x].title, act: () => this.swap(id, x) }))])]);
   }
   panelsMenu(at) {
     const L = this.L; menu(at, [{ head: 'Panels' }, ...leaves(L.tree).map(x => ({ label: PANELS[x].title, on: !L.hidden.includes(x), act: () => L.hidden.includes(x) ? this.show(x) : this.hide(x) })), '-', { label: 'Standard layout', icon: 'undo', act: () => this.reset() }]);

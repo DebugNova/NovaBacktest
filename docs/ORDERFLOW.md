@@ -70,6 +70,28 @@ Tools read on from where they stopped (`update(tape)`), so a new trade never rec
 - `testpage.js`: page, search, locked days, log of everything that was tried. Files: `userdata/flow/backtest.json`, `btlast.json`.
 - Without the page: `node tools/flow/backtest.mjs BTCUSDT F01 F03`.
 
+## Templates, routines, search, tour
+
+- `templates.js`: `READY` and own templates (`S.templates`). `clean()` lets only known keys of the right kind through, so a file from elsewhere cannot change trades or account settings. Range candles are sized as a share of the price.
+- `routine.js`, `calc/routine.js`: guided morning and evening. Kept in `days-<market>.json` next to bias and note. `seen()` only hints at what the trades show, it never ticks anything.
+- `palette.js`: command search (`commands()` builds the list) and `KEYS`, the only list of shortcuts. A new shortcut goes into `view.key()` and there.
+- `tour.js`: `STEPS` point at real buttons and go on by themselves (`done`). The offer is a chip in the bar below (`S.tour`).
+- `backup.js` and `/api/flow/backup`, `restore`, `backups`: all files of `userdata/flow` as one. Before a restore the present state goes to `userdata/flow/backups` (the last ten are kept). `/api/flow/stock` and `clean`: overview and deleting of old days, never today.
+
+## Second window
+
+`link.js`. `#/flow/panel/<panel>/<id>` is the same view with one panel, its own worker and `flow.win` set. The main window sends clock, market, crosshair, drawings and look over a `BroadcastChannel`, about ten times a second. The guest follows with `advance` (small steps) or `jump`.
+
+Only the main window writes files, trades, alerts and the signal log. A guest sends drawings (`marks`), its own panel settings (`OWN`) and keys back. Panels that change trades or notes (order, setups, bias) cannot be moved out.
+
+## Looks
+
+`colors.js`: `palette(look, eyes)`. `C` is the palette of the page, `N` that of the heatmap, which is always dark. CSS tokens hang on `data-look` and `data-eyes`. `test/flow/finish.test.js` checks contrast, and that blue and orange stay apart for a red-green blind eye. New colours on the canvas go into the palette, not into the code.
+
+## Between the two views
+
+`jump.js` reads the market list of the candle side (`binance` in `markets.js`) and scrolls the live charts to the same moment. The way back is a chip in the bar. Nothing in the candle view was changed for it.
+
 ## Tests without a browser
 
 `tools/flow/node-worker.mjs` runs the real `worker.js` in Node, so `test/flow/worker.test.js` can check page and worker together. `test/flow/invent.mjs` makes days whose result is known.

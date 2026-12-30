@@ -1,6 +1,6 @@
 # Order flow view: what is left
 
-Written 30 December 2026. How the view works: `docs/ORDERFLOW.md`. Phases 1 to 8 are done, phases 9 and 10 are built with open points, phase 11 is being built.
+Written 30 December 2026. How the view works: `docs/ORDERFLOW.md`. Phases 1 to 8 are done, phases 9 to 11 are built. What is open below needs real prices, a real Chrome, or the owner.
 
 The folder `orderflow setup/` holds the rules of the setups, pictures, build plan and STATUS.md. It is private study material: the repository must stay private, and its pictures never go into the app.
 
@@ -67,19 +67,29 @@ Open:
 - [ ] F09 was only tested on invented books. In the test it starts to read the book 15 minutes before the session, live it reads from the moment the page opens, so walls seen before that can differ.
 - [ ] Costs decide a lot. A round trip with market orders costs about 0.1% plus slippage. With a stop 0.2% away that is half an R on every trade.
 
-## Phase 11, finish: being built
+## Phase 11, finish: built
 
-First use the view like a trader: plan a day in Bias, trade an opening in replay, watch Liquidity live. Write down what is slow, unclear or ugly, sort it, fix it.
+Everything from the list is there: ready and own templates with export and import, a panel in its own window, guided morning and evening, command search, first tour, jump between Candles and Order flow, backup and restore, clean-up of stored days, light look, colours for red-green weakness, README. How it works: `docs/ORDERFLOW.md`.
 
-- Ready templates: Bias, Opening (IVB), Scalping 1 minute, Range 40, Candle framing, Liquidity. Own templates, copy, export, import.
-- Linked windows: one crosshair, one time, one market. A panel can open in its own browser window.
-- Morning routine as a guided page: levels of yesterday, bias, zones, loss limit, checklist. Evening routine: trades of the day, notes, what was repeated.
-- Command search for everything, overview of the shortcuts, short first tour.
-- Jump to the same moment between Candles and Order flow, if the market exists in both.
-- Backup and restore of settings, zones and journal. Overview and clean-up of stored market data.
-- Usable by keyboard, colours readable with red-green weakness, light theme.
-- Go through all texts: short, plain, friendly.
-- Done when these are measured and met, or the exception is explained: full redraw under 8 ms with 300 candles, 60 pictures per second while dragging, a trade on the chart under 300 ms plus internet, a stored BTC day open under 3 seconds, replay x1 to x400 without skipping trades, four hours live with the heatmap without growing memory. All tests pass, a new user gets to the first replayed trade without help, README and docs are up to date, short tour in simple words with screenshots.
+The one change in a shared file: `switch.js` notes market and time when you leave Candles with the switch, so Order flow can offer the same moment. It only reads.
+
+Found while using the view and fixed: opening Liquidity in replay stopped all calculations for about 7 seconds, because the candle tools were also computed for 137,000 one-second candles nobody sees. Now 0.2 seconds.
+
+| Goal | Result |
+|---|---|
+| Stored BTC day open under 3 s | 2.1 s for two days with 1.5 million trades each (Node, invented trades) |
+| Replay x400 without skipping | 400 times real speed reached, no trade missing |
+| Full redraw under 8 ms, 60 pictures per second while dragging | Measured in real Chrome in phases 4 and 6, about 1 ms for 300 footprint candles. Not measured again after phase 11, no Chrome here |
+| Trade on the chart under 300 ms | Not measured here, needs the exchange. Packets go out every 70 ms, the worker sends every 30 ms |
+| Four hours live with the heatmap | Only 52 minutes, with invented live trades and book, on Node: server 128 to 118 MB, calculations together with the pretend exchange 257 to 290 MB while 57,000 trades and 12,000 heatmap columns came in, no errors. A slow growth is left (about 35 MB in an hour), not explained yet. Four hours in real Chrome still to be done |
+
+Open:
+
+- [ ] Four hours live with the heatmap in real Chrome: `node tools/flow/long-run.cjs <port> 240 <log file>`.
+- [ ] `npm run test:browser` in real Chrome, above all `flow-backtest` and `flow-finish`. On the stand-in page (a simulated page without Chrome) all order flow suites pass except: WebGL and speed (not possible there), and the small value window of `flow-chart`.
+- [ ] The second window and the light look were only seen on the stand-in page.
+- [x] `flow-heat` failed now and then. Three real causes, all fixed: (1) the whole order book comes only once, and when it came before the stored trades were read, live stayed without a book after a replay (no ladder, paper orders without the real book). It now waits in `feed.js`. (2) A gap that live heard of a moment late was ignored, so the map went on with an old book. (3) After a gap the recording started up to a quarter second later than live. Both now use the time of the last change in the book (`pictureT` in `collector.js`).
+- [ ] Panels for order, setups and bias cannot be moved to a second window, on purpose.
 
 ## Test data
 

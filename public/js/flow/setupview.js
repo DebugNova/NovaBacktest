@@ -12,17 +12,17 @@ const WORD = { waiting: 'Waiting', ready: 'Ready', signal: 'Signal', running: 'R
 export const r1 = v => v == null ? '' : `${v > 0 ? '+' : ''}${v.toFixed(1)}R`;
 const key = m => m.code + (m.side > 0 ? 'L' : 'S'), hhmm = x => `${p2(Math.floor(x))}:${p2(Math.round(x % 1 * 60))}`, hours = s => { const [a, b] = s.split(':').map(Number); return a + b / 60; };
 export const setupMethods = {
-  startSetups() { this.sigs = new Map(); this.rung = []; const C1 = this.core; C1.on('setups', d => this.onSetups(d)); C1.on('market', () => this.pushSetups()); this.pushSetups(); },
+  startSetups() { if (this.win && this.win !== 'chart') return; this.sigs = new Map(); this.rung = []; const C1 = this.core; C1.on('setups', d => this.onSetups(d)); C1.on('market', () => this.pushSetups()); this.pushSetups(); },
   // Everything the worker needs. The opening range follows the settings of the tool, so chart and setups show the same lines.
   setupSet() { const S = this.S, t = S.tools.ivb; return { ...S.setups, share: S.prof.share, ivb: { ...S.setups.ivb, minutes: t.minutes, hour: t.hour, protection: t.protection, ext: t.ext } }; },
   setupZones() { return this.marks.zones.filter(z => z.setup && z.side).map(({ lo, hi, side, setup, t: at }) => ({ lo, hi, side, setup, t: at })); },
-  async pushSetups() { const S = this.S, notes = await this.dayNotes(); if (this.closed) return; const bias = Object.fromEntries(Object.entries(notes).filter(([, n]) => n.bias).map(([d, n]) => [d, n.bias])), zones = this.setupZones(), set = this.setupSet(), k = JSON.stringify([S.market, set, bias, zones]); if (k === this.setupKey) return; this.setupKey = k; this.core.send('setups', { cfg: { set, bias, zones } }); },
+  async pushSetups() { if (this.win && this.win !== 'chart') return; const S = this.S, notes = await this.dayNotes(); if (this.closed) return; const bias = Object.fromEntries(Object.entries(notes).filter(([, n]) => n.bias).map(([d, n]) => [d, n.bias])), zones = this.setupZones(), set = this.setupSet(), k = JSON.stringify([S.market, set, bias, zones]); if (k === this.setupKey) return; this.setupKey = k; this.core.send('setups', { cfg: { set, bias, zones } }); },
   onbias() { this.pushSetups(); },
   onSetups(d) {
     if (d.first) { this.sigs.clear(); this.setups = null; } if (d.v) this.setups = d.v; let fresh = false; for (const e of d.events) { if (e.kind === 'signal') { this.sigs.set(e.sig.id, { sig: e.sig, after: null }); fresh = true; if (!e.past) this.keepSignal(e.sig); } else if (e.kind === 'after') { const s = this.sigs.get(e.id); if (s) s.after = e.after; fresh = true; this.afterSignal(e.id, e.after); } if (!e.past) this.setupEvent(e); }
     for (const p of this.setupPanels ?? []) p.refresh(); if (d.first || fresh || d.events.length || this.drawnAt !== this.setups?.t) { this.drawnAt = this.setups?.t; if (this.chartPanel?.setups.on) this.chart?.draw(); }
   },
-  setupEvent(e) {
+  setupEvent(e) { if (this.win) return;
     const V = this.S.setupView; if (e.against) return; if (e.kind === 'signal') { this.setupSel = e.code + (e.side > 0 ? 'L' : 'S'); if (V.signal) this.ringSetup(e.text, e, 'signal'); } else if (e.kind === 'ready' && !e.quiet && V.ready) this.ringSetup(e.text, e); else if (e.kind === 'manage' && V.manage && this.acc?.pos?.info?.source === 'signal:' + e.sig.id) this.ringSetup(`${e.code}: ${e.text}`, e, 'signal');
   },
   // Not more than the chosen number per hour, and silence in the quiet hours. The list and the log always get everything.
@@ -31,9 +31,9 @@ export const setupMethods = {
   planSignal(g) { this.orderFrom({ side: g.side, entry: this.last ?? g.entry, stop: g.stop, targets: g.targets.map(t => t.p), setup: g.code, rules: [g.rule], source: 'signal:' + g.id }); const O = this.S.order; g.targets.forEach((t, i) => { if (O.targets[i]) O.targets[i].share = Math.round(t.share * 100); }); this.orderPanel?.refresh(); this.save(); },
   setupLog() { this.log0 ??= api('flow/store/signals').then(x => x.list || [], () => []); return this.log0; },
   saveLog() { clearTimeout(this.logT); this.logT = setTimeout(async () => { const l = await this.setupLog(); if (l.length > 6000) l.splice(0, l.length - 6000); api('flow/store/signals', 'PUT', { v: 1, list: l }).catch(e => toast('Signal log not saved: ' + e.message, 'bad')); this.journalPage?.signals?.(); }, 500); },
-  async keepSignal(g) { const l = await this.setupLog(), i = l.findIndex(x => x.id === g.id && x.mode === this.S.mode), x = { ...g, mode: this.S.mode, hidden: !!this.hidden, seen: Date.now(), after: i >= 0 ? l[i].after : null }; if (i >= 0) l[i] = x; else l.push(x); this.saveLog(); },
-  async afterSignal(id, after) { const l = await this.setupLog(), x = l.find(q => q.id === id && q.mode === this.S.mode); if (x && !x.after) { x.after = after; this.saveLog(); } },
-  openGuide(code = 'F01') { if (this.guide) { this.guide.show(code); return; } this.showData(false); this.showJournal(false); this.showTest?.(false); this.play(false); this.guide = new GuidePage(this, code); this.el.main.hidden = true; this.el.main.after(this.guide.el); this.guide.enter(); },
+  async keepSignal(g) { if (this.win) return; const l = await this.setupLog(), i = l.findIndex(x => x.id === g.id && x.mode === this.S.mode), x = { ...g, mode: this.S.mode, hidden: !!this.hidden, seen: Date.now(), after: i >= 0 ? l[i].after : null }; if (i >= 0) l[i] = x; else l.push(x); this.saveLog(); },
+  async afterSignal(id, after) { if (this.win) return; const l = await this.setupLog(), x = l.find(q => q.id === id && q.mode === this.S.mode); if (x && !x.after) { x.after = after; this.saveLog(); } },
+  openGuide(code = 'F01') { if (this.guide) { this.guide.show(code); return; } this.closePages(); this.play(false); this.guide = new GuidePage(this, code); this.el.main.hidden = true; this.el.main.after(this.guide.el); this.guide.enter(); },
   closeGuide() { if (!this.guide) return; this.guide.destroy(); this.guide.el.remove(); this.guide = null; this.el.main.hidden = false; anim(this.el.main, [{ opacity: 0.2 }, { opacity: 1 }], 180); },
   openSetupSettings(tab = 'setups', open) {
     const S = this.S.setups, V = this.S.setupView, box = h('div', { class: 'setbox' }), save = () => { this.save(); this.pushSetups(); this.chart?.draw(); };
@@ -81,7 +81,7 @@ export class SetupLayer {
   }
   one(g, m, sel, tags) {
     const ch = this.ch, F = this.flow, z = m.zone, now = F.T || ch.s.t1[ch.s.n - 1]; if (z) { const x = Math.max(0, ch.X(ch.iAt(z.from)) - ch.bw / 2), y0 = ch.Y(z.hi + 0.5), y1 = ch.Y(z.lo - 0.5); g.fillStyle = alpha(C.zone, sel ? 0.22 : 0.13); g.fillRect(x, y0, ch.W - x, Math.max(2, y1 - y0)); g.strokeStyle = alpha(C.zone, sel ? 0.9 : 0.5); g.lineWidth = 1; g.strokeRect(x + 0.5, y0, ch.W - x + 2, Math.max(2, y1 - y0)); let ty = y0 - 8; while (this.names.some(q => Math.abs(q - ty) < 14)) ty -= 14; this.names.push(ty); g.font = `600 11px ${FONT}`; g.fillStyle = alpha(C.ink, 0.9); g.textAlign = 'left'; g.textBaseline = 'middle'; g.fillText(`${m.code} ${m.side > 0 ? 'long' : 'short'}, ${WORD[m.state].toLowerCase()}`, Math.max(8, x + 5), ty); }
-    const own = this.flow.S.tools.ivb.on && (m.code === 'F01' || m.code === 'F02'); if (sel) for (const l of m.levels) { if (own && !/^VA/.test(l.name)) continue; const y = Math.round(ch.Y(l.p)) + 0.5, x = z ? Math.max(0, ch.X(ch.iAt(z.from)) - ch.bw / 2) : 0; g.strokeStyle = alpha('#e9a23c', 0.75); g.setLineDash([6, 4]); g.beginPath(); g.moveTo(x, y); g.lineTo(ch.W, y); g.stroke(); g.setLineDash([]); g.font = `600 11px ${FONT}`; g.fillStyle = '#e9a23c'; g.textAlign = 'left'; g.textBaseline = 'bottom'; g.fillText(l.name, Math.max(8, x + 5), y - 2); }
+    const own = this.flow.S.tools.ivb.on && (m.code === 'F01' || m.code === 'F02'); if (sel) for (const l of m.levels) { if (own && !/^VA/.test(l.name)) continue; const y = Math.round(ch.Y(l.p)) + 0.5, x = z ? Math.max(0, ch.X(ch.iAt(z.from)) - ch.bw / 2) : 0; g.strokeStyle = alpha(C.warm, 0.75); g.setLineDash([6, 4]); g.beginPath(); g.moveTo(x, y); g.lineTo(ch.W, y); g.stroke(); g.setLineDash([]); g.font = `600 11px ${FONT}`; g.fillStyle = C.warm; g.textAlign = 'left'; g.textBaseline = 'bottom'; g.fillText(l.name, Math.max(8, x + 5), y - 2); }
     const s = m.id && F.sigs.get(m.id); if (s && (LIVE.has(m.state) || sel)) this.box(g, s.sig, s.after?.t ?? now, 1); if (sel) for (const k of m.marks) tags.push([ch.X(ch.iAt(k.t)), ch.Y(k.p), k.r]);
   }
   box(g, q, end, a) {

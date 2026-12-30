@@ -47,7 +47,7 @@ async function startHeat() {
   const run = ++heatRun, s = heatSet; heat = null; heatWait = null; if (!s || !desk.tape.n || !desk.t) { heatSoon = !!s; return; } heatOf = desk.info.symbol; const auto = autoGroup(desk.tape.price(desk.tape.n - 1)), g = Math.max(1, Math.round(auto / 5)), h = new Heat({ group: g, watch: { ...s.watch, group: auto, big: bigFilter(desk, 0.999).size || 0 } }), now = desk.t; heatWait = []; const T = desk.tape;
   try {
     say('heat', { first: true, cols: [], marks: [], g }); const from = now - s.back * 60000; for (let a = from; a < now; a += 300000) { const z = Math.min(now, a + 300000), ev = await feed.past(h.on ? a + 1 : a, z); if (run !== heatRun) return; let i = T.find(a); const end = T.find(z + 1); for (const e of ev) { if (e.t < h.t || e.t > z) continue; for (; i < end; i++) { const x = T.at(i); if (x.t > e.t) break; h.trade(x.t, x.price, x.size, x.side); } h.event(e); } heat = h; sendHeat(); heat = null; }
-  } catch (e) { console.error(e); } if (run !== heatRun) return; const w = heatWait; heatWait = null; for (const e of w) if (e.full || e.t > h.t) h.event(e); if (!h.on && desk.hasBook) h.event({ t: Math.max(h.t, desk.bookT || now), full: true, bids: [...desk.book.bids], asks: [...desk.book.asks] }); heat = h; dirty = true; say('heatready', { on: h.on });
+  } catch (e) { console.error(e); } if (run !== heatRun) return; const w = heatWait; heatWait = null; for (const e of w) if (e.full || e.gap || e.t > h.t) h.event(e); if (!h.on && desk.hasBook) h.event({ t: Math.max(h.t, desk.bookT || now), full: true, bids: [...desk.book.bids], asks: [...desk.book.asks] }); heat = h; dirty = true; say('heatready', { on: h.on });
 }
 function sendBook() {
   const now = performance.now(); if (dom && now - domAt > 90) { domAt = now; const l = desk.hasBook ? ladder(desk.book, dom.g, dom.n) : null; if (l) { const T = desk.tape, N = l.bid.length; l.tb = new Float64Array(N); l.ts = new Float64Array(N); for (const [f, i, j] of T.segs(T.find(desk.t - dom.secs * 1000))) for (let k = i * 4; k < j * 4; k += 4) { const r = Math.floor(f.rows[k + 2] / l.g) - l.lo; if (r >= 0 && r < N) (f.rows[k + 1] >= SELL ? l.ts : l.tb)[r] += f.rows[k + 3]; } l.press = pressure(desk.book, dom.press * dom.g); l.t = desk.bookT; } say('dom', { l }); }
@@ -55,7 +55,8 @@ function sendBook() {
 }
 // Tools on finished candles, big trades and the opening range.
 function sendTools() {
-  for (const [id, c] of desk.charts) { let t = tools.get(id); if (!t || t.bars !== c.bars || t.cvd !== c.cvd || t.gen !== gen || t.set !== toolSet) { t = new ChartTools(desk, c, toolSet); t.gen = gen; tools.set(id, t); } const v = t.update(); if (v) say('tools', { id, ...v }, [v.poc.buffer, v.val.buffer, v.vah.buffer]); }
+  // Only the main chart shows them. The seconds below the heatmap are far too many candles for it.
+  for (const [id, c] of desk.charts) { if (id !== 'main') continue; let t = tools.get(id); if (!t || t.bars !== c.bars || t.cvd !== c.cvd || t.gen !== gen || t.set !== toolSet) { t = new ChartTools(desk, c, toolSet); t.gen = gen; tools.set(id, t); } const v = t.update(); if (v) say('tools', { id, ...v }, [v.poc.buffer, v.val.buffer, v.vah.buffer]); }
   // Big trades: everything above the 95% line is kept on the page, so the filter can be moved without waiting.
   const L = desk.big.list; if (bigGen !== gen) { bigGen = gen; bigN = 0; } const now = performance.now(), slow = now - slowAt > 900; if (slow) slowAt = now; if (bigN < L.length || slow) { const f = bigFilter(desk, toolSet.pct), k = f.from === null ? 0 : bigFilter(desk, 0.95).size, out = []; if (f.from !== null || L.length > 3000) { for (let i = bigN; i < L.length; i++) { const x = L[i]; if (x.size >= k) out.push(x.t, x.price, x.size, x.side, x.n, x.first, x.last, x.t1); } const from = bigN; bigN = L.length; const a = Float64Array.from(out); say('big', { first: from === 0, a, auto: f.size, from: f.from, qs: QS.map(q => bigFilter(desk, q).size) }, [a.buffer]); } }
   const o = openings(desk, toolSet.ivb), key = JSON.stringify(o); if (key !== ivbKey) { ivbKey = key; say('ivb', { list: o }); } if (slow) say('vola', { v: volatility(desk) });
@@ -66,7 +67,7 @@ function send() {
 }
 setInterval(() => { if (dirty) send(); }, 30);
 const DO = {
-  live: d => feed.live(d.symbol, d.back), replay: d => feed.replay(d.symbol, d.day, d.t, d.back), close: () => feed.close(), play: d => feed.play(d.on), speed: d => { feed.speed = d.x; }, jump: d => feed.jump(d.t),
+  live: d => feed.live(d.symbol, d.back), replay: d => feed.replay(d.symbol, d.day, d.t, d.back), close: () => feed.close(), play: d => feed.play(d.on), speed: d => { feed.speed = d.x; }, jump: d => feed.jump(d.t), advance: d => { if (feed.mode === 'replay' && feed.files && !feed.turning && d.t > feed.t) feed.advance(d.t); },
   chart: d => { desk.chart(d.id, d.cfg); dirty = true; }, unchart: d => { desk.charts.delete(d.id); foot.delete(d.id); tools.delete(d.id); }, foot: d => { if (d.g) foot.set(d.id, d.g); else foot.delete(d.id); }, cells: d => { const c = desk.charts.get(d.id); return c ? { gen, ...c.cells(d.a, d.b, d.g) } : null; },
   // One finished candle forward, or back to the start of the running one.
   step(d) {

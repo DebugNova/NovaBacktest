@@ -17,7 +17,7 @@ export const zoneMethods = {
   onlevels() { if (performance.now() - (this.levAt || 0) > 400) { this.levAt = performance.now(); this.sideView?.levels?.(); } },
   distances() { if (performance.now() - (this.disAt || 0) < 250 || this.last == null) return; this.disAt = performance.now(); document.querySelectorAll('.flow [data-dist]').forEach(e => { const [lo, hi] = e.dataset.dist.split(':').map(Number), d = this.last > hi ? hi - this.last : this.last < lo ? lo - this.last : 0, s = d === 0 ? 'here' : (d > 0 ? '+' : '') + this.P(d); if (e.textContent !== s) e.textContent = s; }); },
   // A touch of a zone or an alert, reported by the worker for exactly one trade.
-  event(e) {
+  event(e) { if (this.win) return;
     const M = this.marks, z = M.zones.find(x => x.id === e.id), a = M.alerts.find(x => x.id === e.id); if (e.kind === 'zone' && z?.alert) this.alarm(`${z.setup ? z.setup + ' ' : ''}First return to the zone ${this.P(z.lo)} to ${this.P(z.hi)}`, e); else if (e.kind === 'alert' && a) this.alarm(`${a.name || 'Price alert'} reached at ${this.P(a.price)}`, e);
   },
   alarm(text, e, kind) { (this.alarms ??= []).unshift({ text, t: e.t }); this.alarms.length = Math.min(this.alarms.length, 50); toast(text, 'alarm'); if (this.S.sound) beep(kind); if (this.S.pauseOnAlert && this.S.mode === 'replay') this.play(false); if (document.hidden && this.S.mode === 'live' && globalThis.Notification?.permission === 'granted') new Notification('Order flow', { body: text }); },

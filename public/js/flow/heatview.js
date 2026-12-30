@@ -2,7 +2,7 @@
 import { h, put, ibtn, menu, toggle } from '../ui.js';
 import { CALM } from '../motion.js';
 import { p2 } from '../time.js';
-import { C, alpha } from './colors.js';
+import { N as C, alpha } from './colors.js';
 import { AXIS, FOOT, FONT, niceUp } from './chart.js';
 import { price as fmtPrice, short } from './fmt.js';
 import { HeatStore, LEVELS, CAP } from './calc/heat.js';
@@ -73,7 +73,7 @@ export class HeatPanel {
   // Trades of one side close to each other become one bubble, as far as the slider allows.
   bubbles(g) {
     const B = this.flow.big, m = this.m, set = this.S, win = (set.join / 100) ** 2 * 4000, near = this.span / 60, qs = B.qs || [], min = qs[Math.min(qs.length - 1, 2)] || 1, T0 = this.T(-40), T1 = this.T(this.W + 10), out = []; const open = { 1: null, '-1': null }; for (let i = B.lower(T0); i < B.n; i++) { const k = i * 8, t = B.a[k]; if (t > T1) break; const p = B.a[k + 1], s = B.a[k + 2], side = B.a[k + 3], o = open[side]; if (o && t - o.t1 <= win && Math.abs(p - o.p) <= near) { o.p = (o.p * o.s + p * s) / (o.s + s); o.s += s; o.t1 = t; o.n++; } else out.push(open[side] = { t, t1: t, p, s, side, n: 1 }); }
-    out.sort((x, y) => y.s - x.s); const big = B.auto || min * 20, base = 11 * set.size / 50; this.hits = []; for (const o of out) { const r = Math.max(1.3, Math.min(46, base * Math.sqrt(o.s / big))), x = this.X((o.t + o.t1) / 2), y = this.Y(o.p); if (y < -r || y > this.box.price.h + r) continue; g.fillStyle = alpha(o.side > 0 ? C.bubB || '#23b14d' : C.bubS || '#8f55ff', 0.8); g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); if (r > 4) { g.strokeStyle = alpha('#ffffff', 0.55); g.lineWidth = 0.8; g.stroke(); } if (r > 11) { const t = this.num(o.s); g.font = `700 ${Math.min(13, r * 0.8)}px ${FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#fff'; g.fillText(t, x, y + 0.5); } } void m;
+    out.sort((x, y) => y.s - x.s); const big = B.auto || min * 20, base = 11 * set.size / 50; this.hits = []; for (const o of out) { const r = Math.max(1.3, Math.min(46, base * Math.sqrt(o.s / big))), x = this.X((o.t + o.t1) / 2), y = this.Y(o.p); if (y < -r || y > this.box.price.h + r) continue; g.fillStyle = alpha(o.side > 0 ? C.bubB || C.bubB : C.bubS || C.bubS, 0.8); g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); if (r > 4) { g.strokeStyle = alpha('#ffffff', 0.55); g.lineWidth = 0.8; g.stroke(); } if (r > 11) { const t = this.num(o.s); g.font = `700 ${Math.min(13, r * 0.8)}px ${FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#fff'; g.fillText(t, x, y + 0.5); } } void m;
   }
   num(l) { const v = l * this.m.step, a = Math.abs(v); return a >= 100 ? short(v) : a >= 10 ? v.toFixed(0) : a >= 1 ? v.toFixed(1) : a > 0 ? v.toFixed(2) : ''; }
   vwap(g) { const s = this.flow.sec, v = s?.vwap[0]; if (!v || !s.n) return; const a = Math.max(0, s.idx(this.T(0))), b = Math.min(s.n - 1, s.idx(this.T(this.W)) + 1), st = Math.max(1, Math.floor((b - a) / this.W)); for (const [k, al] of [[0, 1], [1, 0.45], [-1, 0.45], [2, 0.28], [-2, 0.28]]) { g.strokeStyle = alpha(C.vwap, al); g.lineWidth = k ? 1 : 1.7; g.beginPath(); for (let i = a, pen = false; i <= b; i += st) { const y = this.Y(v[0][i] + k * v[1][i]), x = this.X(s.t[i]); pen ? g.lineTo(x, y) : g.moveTo(x, y); pen = true; } g.stroke(); } }

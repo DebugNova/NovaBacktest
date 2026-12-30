@@ -3,7 +3,7 @@ import { h, put } from '../ui.js';
 import { CALM } from '../motion.js';
 import { p2, MONTHS } from '../time.js';
 import { Series } from './series.js';
-import { C, alpha, ramp, step } from './colors.js';
+import { C, alpha, ramp, step, on } from './colors.js';
 import { price as fmtPrice, short } from './fmt.js';
 
 export const AXIS = 76, FOOT = 22, FONT = '"Segoe UI",Roboto,sans-serif', ROWH = 19;
@@ -98,7 +98,7 @@ export class FlowChart {
       for (let r = 0; r < n; r++) {
         const u = c.buy[r], s = c.sell[r], v = u + s, yt = this.Y((c.lo + r + 1) * use - 0.5), yb = this.Y((c.lo + r) * use - 0.5), y = yt, hh = Math.max(0.8, yb - yt - line); if (yb < P.y || yt > P.y + P.h) continue; const mid = (yt + yb) / 2;
         if (numbers && style === 1) { const w2 = W / 2; add(s > u ? sellR[step(s / mb)] : C.cell, x0, y, w2 - 0.5, hh); add(u >= s && u ? buyR[step(u / mb)] : C.cell, x0 + w2, y, w2, hh); texts.push(x0 + w2 / 2, mid, this.num(s), imb?.[r] === -1 ? 2 : s > u ? 1 : 0, x0 + w2 * 1.5, mid, this.num(u), imb?.[r] === 1 ? 3 : u > s ? 1 : 0); }
-        else if (style === 3) { const L = Math.max(1, W * v / mv); add(numbers && r === poc ? '#ffffff' : volR[9], x0, y, L, hh); if (numbers) texts.push(x0 + W - 3 + 1e6, mid, this.num(v), r === poc ? 4 : 1); }
+        else if (style === 3) { const L = Math.max(1, W * v / mv); add(numbers && r === poc ? C.bright : volR[9], x0, y, L, hh); if (numbers) texts.push(x0 + W - 3 + 1e6, mid, this.num(v), r === poc ? 4 : 1); }
         else if (numbers && style === 4) { const w2 = W * 0.46, d = u - s; add(d >= 0 ? buyR[step(d / md)] : sellR[step(-d / md)], x0, y, w2, hh); add(volR[9], x0 + w2 + 1, y, Math.max(1, (W - w2 - 1) * v / mv), hh); texts.push(x0 + w2 / 2, mid, (d > 0 ? '+' : '') + this.num(d), 1, x0 + w2 + (W - w2) / 2, mid, this.num(v), 1); }
         else { const d = u - s; add(v ? d >= 0 ? buyR[step(d / md)] : sellR[step(-d / md)] : C.cell, x0, y, W, hh); if (numbers) texts.push(x0 + W / 2, mid, (d > 0 ? '+' : '') + this.num(d), 1); }
       }
@@ -134,7 +134,7 @@ export class FlowChart {
   }
   table(g, a, b, B) {
     const S = this.s, rows = this.cfg.rows, w = this.bw, text = w >= 25; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = `500 ${Math.min(11, w / 3.1)}px ${FONT}`; const amt = ramp(C.cell, C.va), up = ramp(C.cell, C.buy), dn = ramp(C.cell, C.sell);
-    rows.forEach((k, r) => { const [, f, signed, plain] = STATS[k], y = B.y + 1 + r * ROWH; let top = 1e-9; for (let i = a; i < b; i++) top = Math.max(top, Math.abs(f(S, i))); for (let i = a; i < b; i++) { const v = f(S, i), z = Math.abs(v) / top; g.fillStyle = signed ? v >= 0 ? up[step(z)] : dn[step(z)] : amt[step(z)]; g.fillRect(this.X(i) - w / 2 + (w > 6 ? 0.5 : 0), y, w - (w > 6 ? 1 : 0), ROWH - 1); } if (text) { g.fillStyle = '#fff'; for (let i = a; i < b; i++) { const v = f(S, i); g.fillText(plain ? Math.abs(v) >= 1000 ? short(v) : String(Math.round(v)) : this.num(v), this.X(i), y + ROWH / 2); } } });
+    rows.forEach((k, r) => { const [, f, signed, plain] = STATS[k], y = B.y + 1 + r * ROWH; let top = 1e-9; for (let i = a; i < b; i++) top = Math.max(top, Math.abs(f(S, i))); for (let i = a; i < b; i++) { const v = f(S, i), z = Math.abs(v) / top; g.fillStyle = signed ? v >= 0 ? up[step(z)] : dn[step(z)] : amt[step(z)]; g.fillRect(this.X(i) - w / 2 + (w > 6 ? 0.5 : 0), y, w - (w > 6 ? 1 : 0), ROWH - 1); } if (text) { g.fillStyle = C.bright; for (let i = a; i < b; i++) { const v = f(S, i); g.fillText(plain ? Math.abs(v) >= 1000 ? short(v) : String(Math.round(v)) : this.num(v), this.X(i), y + ROWH / 2); } } });
   }
   gapMarks(g, a, b) { const S = this.s; for (const q of this.flow.gaps || []) { if (q.n < 1 || !S.n || q.t1 < S.t[a] || q.t0 > S.t1[b - 1]) continue; const x0 = this.X(Math.max(a, S.idx(q.t0))), x1 = this.X(Math.min(S.n - 1, S.idx(q.t1))); g.fillStyle = alpha(C.gap, 0.12); g.fillRect(x0, 0, Math.max(3, x1 - x0), this.H - FOOT); g.fillStyle = C.gap; g.font = `600 11px ${FONT}`; g.textAlign = 'left'; g.textBaseline = 'top'; g.fillText(`${q.n.toLocaleString('en-US')} trades missing`, x0 + 6, this.box.price.y + this.box.price.h - 18); } }
 
@@ -146,7 +146,7 @@ export class FlowChart {
     const small = (B, v, y) => { if (B.h > 34) g.fillText(this.num(v), this.W + 7, y); }; for (const k of ['volume', 'delta', 'cvd']) { const B = this.box[k]; if (!B) continue; g.fillStyle = C.dim; g.font = `500 11px ${FONT}`; if (k === 'volume') small(B, B.max, B.y + 10); else if (k === 'delta') { const f = this.cfg.deltaPct ? v => g.fillText(Math.round(v) + '%', this.W + 7, v > 0 ? B.y + 10 : B.y + B.h - 9) : v => small(B, v, v > 0 ? B.y + 10 : B.y + B.h - 9); f(B.max); f(-B.max); } else if (B.Y) { const v = S.cvd[3][S.n - 1]; for (const q of [B.hi - (B.hi - B.lo) * 0.1, B.lo + (B.hi - B.lo) * 0.1]) if (Math.abs(B.Y(q) - B.Y(v)) > 15) small(B, q, B.Y(q)); if (v <= B.hi && v >= B.lo) { g.fillStyle = C.cvd; g.fillText(this.num(v), this.W + 7, B.Y(v)); } } }
     const tb = this.box.table; if (tb) { g.font = `500 11px ${FONT}`; this.cfg.rows.forEach((k, r) => { g.fillStyle = C.dim; g.fillText({ nt: 'Buys-sells', dmax: 'High delta', dmin: 'Low delta', speed: 'Per second', effort: 'Per tick' }[k] || STATS[k][0], this.W + 7, tb.y + 1 + r * ROWH + ROWH / 2); }); }
     g.fillStyle = C.dim; g.textAlign = 'center'; for (const m of this.marks) { g.font = `${m.day ? 700 : 500} 11.5px ${FONT}`; g.fillStyle = m.day ? C.ink : C.dim; const x = this.X(m.i); if (x < this.W - 20) g.fillText(m.text, x, T + FOOT / 2 + 1); }
-    for (const t of tags) if (t.y > P.y && t.y < P.y + P.h) this.tag(g, t.y, t.text, t.color, t.ink); if (ly > P.y - 1 && ly < P.y + P.h + 1) { const up = S.c[S.n - 1] >= S.o[S.n - 1]; g.strokeStyle = alpha(up ? C.up : C.dn, 0.7); g.setLineDash([2, 3]); g.beginPath(); g.moveTo(0, Math.round(ly) + 0.5); g.lineTo(this.W, Math.round(ly) + 0.5); g.stroke(); g.setLineDash([]); this.tag(g, ly, fmtPrice(last, this.m), up ? C.up : C.dn, up ? '#04211d' : '#2a0808', this.count()); }
+    for (const t of tags) if (t.y > P.y && t.y < P.y + P.h) this.tag(g, t.y, t.text, t.color, t.ink); if (ly > P.y - 1 && ly < P.y + P.h + 1) { const up = S.c[S.n - 1] >= S.o[S.n - 1]; g.strokeStyle = alpha(up ? C.up : C.dn, 0.7); g.setLineDash([2, 3]); g.beginPath(); g.moveTo(0, Math.round(ly) + 0.5); g.lineTo(this.W, Math.round(ly) + 0.5); g.stroke(); g.setLineDash([]); this.tag(g, ly, fmtPrice(last, this.m), up ? C.up : C.dn, on(up ? C.up : C.dn), this.count()); }
     void a; void b;
   }
   count() { const S = this.s; if (S.kind !== 'time' || !this.flow.T) return ''; const d = Math.max(0, Math.ceil((S.t[S.n - 1] + S.size - this.flow.T) / 1000)); if (d > S.size / 1000) return ''; return d >= 3600 ? `${Math.floor(d / 3600)}:${p2(Math.floor(d / 60) % 60)}:${p2(d % 60)}` : `${p2(Math.floor(d / 60))}:${p2(d % 60)}`; }

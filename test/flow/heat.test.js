@@ -22,3 +22,7 @@ test('store: groups of rows, levels of detail, ring', () => {
 test('ladder, last column and book show the same sizes', () => {
   const b = new Book([[1000, 5], [999, 4], [990, 3]], [[1001, 6], [1002, 1], [1012, 2]]), l = ladder(b, 1, 20), h = new Heat({ group: 1 }); h.event({ t: T + 1, full: true, bids: [...b.bids], asks: [...b.asks] }); h.event(ch(T + 300)); const c = h.take()[0][0]; for (const [p, s] of b.bids) { assert.equal(l.bid[p - l.lo], s); assert.equal(at(c, 1, p), s); } for (const [p, s] of b.asks) { assert.equal(l.ask[p - l.lo], s); assert.equal(at(c, 1, p), -s); }
 });
+test('a gap that live hears of late looks like the same gap in replay', () => {
+  const run = late => { const h = new Heat(), s = new HeatStore(); h.event(full(T)); h.event(ch(T + 900)); if (late) h.event(ch(T + 1700)); h.event({ t: T + 1000, gap: true }); h.event(full(T + 3000)); h.event(ch(T + 4000)); for (const c of h.take()[0]) s.put(c); return Array.from({ length: 14 }, (_, i) => s.state(0, (T + 250) / 250 + i)); };
+  assert.deepEqual(run(true), run(false)); assert.equal(run(true).filter(x => x === 2).length, 8);
+});

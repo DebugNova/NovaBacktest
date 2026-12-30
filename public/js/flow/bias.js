@@ -70,7 +70,7 @@ export class LevelList {
   constructor(flow, p) { this.flow = flow; this.box = h('div', { class: 'flist' }); p.body.append(this.box); this.levels(); }
   destroy() {}
   refresh() { this.levels(true); }
-  levels() { const F = this.flow, l = F.levels().sort((a, b) => b.price - a.price), k = JSON.stringify(l.map(x => [x.id, x.price])); if (k === this.k && l.length) return; this.k = k; const col = { poc: C.pocLine, va: C.va, lvn: C.poc, peak: C.buyInk, hl: C.dim, ivb: '#b08bff', vwap: C.vwap }; put(this.box, l.length ? null : h('p', { class: 'soon' }, F.chart ? 'Levels appear when trades are loaded.' : 'Levels come from the chart. Open the Execution workspace.'), l.map(x => h('div', { class: 'fzone flev', 'data-k': x.id, style: `--zc:${col[x.kind] || C.zone}` }, h('div', {}, h('b', {}, F.P(x.price)), h('span', { class: 'dim' }, x.name)), h('span', { class: 'fdist', 'data-dist': x.price + ':' + x.price }), ibtn('rect', 'Make a zone of it', () => F.zoneFromLevel(x), '', 14), ibtn('marker', 'Alert at this level', () => F.addAlert(x.price, x.name), '', 14)))); F.disAt = 0; F.distances(); }
+  levels() { const F = this.flow, l = F.levels().sort((a, b) => b.price - a.price), k = JSON.stringify(l.map(x => [x.id, x.price])); if (k === this.k && l.length) return; this.k = k; const col = { poc: C.pocLine, va: C.va, lvn: C.poc, peak: C.buyInk, hl: C.dim, ivb: C.sellInk, vwap: C.vwap }; put(this.box, l.length ? null : h('p', { class: 'soon' }, F.chart ? 'Levels appear when trades are loaded.' : 'Levels come from the chart. Open the Execution workspace.'), l.map(x => h('div', { class: 'fzone flev', 'data-k': x.id, style: `--zc:${col[x.kind] || C.zone}` }, h('div', {}, h('b', {}, F.P(x.price)), h('span', { class: 'dim' }, x.name)), h('span', { class: 'fdist', 'data-dist': x.price + ':' + x.price }), ibtn('rect', 'Make a zone of it', () => F.zoneFromLevel(x), '', 14), ibtn('marker', 'Alert at this level', () => F.addAlert(x.price, x.name), '', 14)))); F.disAt = 0; F.distances(); }
 }
 // Bias and notes of each day, kept per market.
 export class BiasPanel {
@@ -85,7 +85,7 @@ export class BiasPanel {
 }
 export const biasMethods = {
   async dayNotes() { const k = this.S.market; if (this.notesOf !== k) { this.notesOf = k; this.notes = api('flow/store/days-' + k).then(x => x.days || {}, () => ({})); } return this.notes; },
-  async saveDayNote(d, n) { const all = await this.dayNotes(); all[d] = { ...all[d], ...n }; api('flow/store/days-' + this.S.market, 'PUT', { v: 1, days: all }).catch(e => toast('Notes not saved: ' + e.message, 'bad')); this.onbias?.(); },
+  async saveDayNote(d, n) { if (this.win) return; const all = await this.dayNotes(); all[d] = { ...all[d], ...n }; api('flow/store/days-' + this.S.market, 'PUT', { v: 1, days: all }).catch(e => toast('Notes not saved: ' + e.message, 'bad')); this.onbias?.(); },
   // Only finished sessions count: the last one against the one before.
   biasHint() { const r = hintOf(this.daysPanel?.list || this.dayList || []); if (!r) return null; const S = { P: 'P shape', b: 'b shape', D: 'balanced' }[r.day.shape], W = { long: 'Value moved higher', short: 'Value moved lower', same: 'Value stayed at the same height', undecided: 'Mixed picture' }[r.cmp]; return { bias: r.bias, text: `${W} on ${short2(r.day.last || r.day.name)}, ${S}. Suggestion: ${r.bias}.`, day: r.day }; },
 };

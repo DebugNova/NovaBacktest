@@ -18,7 +18,7 @@ const pc = v => v == null ? '' : Math.round(v * 100) + '%', r2 = v => v == null 
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b), sorted = o => Object.fromEntries(Object.entries(o).sort()), KEEP = 200;
 export const testMethods = {
   showTest(on = !this.testPage) {
-    if (on === !!this.testPage) return; if (on) { this.showData(false); this.showJournal(false); this.closeGuide(); this.play(false); this.testPage = new TestPage(this); this.el.main.hidden = true; this.el.main.after(this.testPage.el); this.testPage.enter(); } else { this.testPage.destroy(); this.testPage.el.remove(); this.testPage = null; this.el.main.hidden = false; anim(this.el.main, [{ opacity: 0.2 }, { opacity: 1 }], 180); } this.el.testB?.classList.toggle('on', on);
+    if (on === !!this.testPage) return; if (on) { this.closePages(); this.play(false); this.testPage = new TestPage(this); this.el.main.hidden = true; this.el.main.after(this.testPage.el); this.testPage.enter(); } else { this.testPage.destroy(); this.testPage.el.remove(); this.testPage = null; this.el.main.hidden = false; anim(this.el.main, [{ opacity: 0.2 }, { opacity: 1 }], 180); } this.el.testB?.classList.toggle('on', on);
   },
   // What was tried and seen so far, for every market and setup. It is never made smaller by the app.
   testLog() { this.btLog ??= api('flow/store/backtest').then(x => ({ v: 1, tried: {}, seen: {}, finals: [], runs: [], ...x }), () => ({ v: 1, tried: {}, seen: {}, finals: [], runs: [] })); return this.btLog; },
