@@ -62,7 +62,7 @@ export class Feed {
   }
   async jump(t) {
     const run = this.run, day = dayName(dayOf(t)); if (t < this.first || !this.names.includes(day)) return this.replay(this.symbol, day, t, this.back);
-    this.t = this.first - 1; this.fi = 0; this.i = 0; this.bk = null; this.sink.reset({ symbol: this.symbol, mode: 'replay', market: this.mk, days: this.names }); this.pass(t, true); await this.openBook(t); if (run !== this.run) return; this.t = t; this.sink.time(t, true);
+    this.t = this.first - 1; this.fi = 0; this.i = 0; this.bk = null; this.sink.reset({ symbol: this.symbol, mode: 'replay', market: this.mk, days: this.names, t }); this.pass(t, true); await this.openBook(t); if (run !== this.run) return; this.t = t; this.sink.time(t, true);
   }
   // Hands over all trades up to and including time t.
   pass(t, past) {

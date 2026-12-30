@@ -2,12 +2,13 @@
 import { Feed } from './feed.js';
 import { Desk } from './calc/desk.js';
 import { readDigest, QS } from './calc/digest.js';
+import { Broker } from './calc/broker.js';
 import { ChartTools, bigFilter, openings, volatility, ivbStats, DEF } from './calc/tools.js';
 
-const desk = new Desk(), foot = new Map(), say = (k, d = {}, t) => postMessage({ k, ...d }, t || []); let dirty = false, gen = 0, all = true, profs = [], profSet = { group: 0, share: 0.7 }, profAt = 0, profAsk = true, daysQ = null, daysAt = 0, digests = null, toolSet = structuredClone(DEF), tools = new Map(), bigN = 0, bigGen = -1, slowAt = 0, ivbKey = '';
+const desk = new Desk(), foot = new Map(), say = (k, d = {}, t) => postMessage({ k, ...d }, t || []); let dirty = false, gen = 0, all = true, profs = [], profSet = { group: 0, share: 0.7 }, profAt = 0, profAsk = true, daysQ = null, daysAt = 0, digests = null, toolSet = structuredClone(DEF), tools = new Map(), bigN = 0, bigGen = -1, slowAt = 0, ivbKey = '', broker = null, freshRun = false, accAt = 0;
 const buffers = p => { const out = []; const go = v => { if (ArrayBuffer.isView(v)) out.push(v.buffer); else if (v && typeof v === 'object') for (const x of Object.values(v)) go(x); }; go(p); return out; };
 const sink = {
-  reset(i) { desk.reset(i); gen++; all = true; profAsk = true; daysAt = 0; loadDigests(i); say('reset', { info: i, gen }); }, market: m => { desk.market = m; say('market', { market: m }); }, trades(f, a, b, past) { desk.trades(f, a, b, past); dirty = true; }, book(e) { desk.onBook(e); dirty = true; }, time(t) { desk.time(t); dirty = true; }, status: s => say('status', s), play: on => say('play', { on }),
+  reset(i) { desk.reset(i); if (broker && i.mode === 'replay') { if (freshRun) broker.fresh(i.t); else { const n = broker.rewind(i.t); if (n) say('undone', { n, t: i.t }); } freshRun = false; } gen++; all = true; profAsk = true; daysAt = 0; loadDigests(i); say('reset', { info: i, gen }); }, market: m => { desk.market = m; say('market', { market: m }); }, trades(f, a, b, past) { desk.trades(f, a, b, past); if (broker) { broker.book = desk.hasBook && !past ? desk.book : null; broker.run(f, a, b); } dirty = true; }, book(e) { desk.onBook(e); dirty = true; }, time(t) { desk.time(t); if (broker && t > broker.t) broker.t = t; dirty = true; }, status: s => say('status', s), play: on => say('play', { on }),
 };
 const feed = new Feed(sink);
 // The short form of all stored days, for profiles of many days. Only days before the first loaded one are needed.
@@ -21,6 +22,10 @@ function extras() {
   if (daysQ && (!daysAt || now - daysAt > 1000)) { daysAt = now; say('days', { list: desk.profiles.days(daysQ, profSet).map(prof) }); }
   const e = desk.watch.take(); if (e.length) say('events', { list: e }); if (desk.watch.changed) { desk.watch.changed = false; say('zones', { list: desk.watch.states() }); }
 }
+// The paper account: events and changes go to the page, which stores them.
+function sendAccount(force) {
+  if (!broker) return; broker.book = desk.hasBook ? desk.book : null; const e = broker.events; broker.events = []; const v = broker.view(), now = performance.now(); if (e.length || broker.changed || force) { broker.changed = false; say('account', { v, state: structuredClone(broker.toJSON()), events: structuredClone(e) }); accAt = now; } else if (now - accAt > 90) { accAt = now; say('account', { v: structuredClone(v) }); }
+}
 // Tools on finished candles, big trades and the opening range.
 function sendTools() {
   for (const [id, c] of desk.charts) { let t = tools.get(id); if (!t || t.bars !== c.bars || t.cvd !== c.cvd || t.gen !== gen || t.set !== toolSet) { t = new ChartTools(desk, c, toolSet); t.gen = gen; tools.set(id, t); } const v = t.update(); if (v) say('tools', { id, ...v }, [v.poc.buffer, v.val.buffer, v.vah.buffer]); }
@@ -29,7 +34,7 @@ function sendTools() {
   const o = openings(desk, toolSet.ivb), key = JSON.stringify(o); if (key !== ivbKey) { ivbKey = key; say('ivb', { list: o }); } if (slow) say('vola', { v: volatility(desk) });
 }
 function send() {
-  dirty = false; const T = desk.tape; for (const [id, c] of desk.charts) { const p = c.packet(desk.t, all); p.id = id; p.gen = gen; const g = foot.get(id); if (g && p.n) p.cells = c.cells(p.first ? p.n - 1 : p.from, p.n, g); say('bars', p, buffers(p)); } all = false; sendTools();
+  dirty = false; const T = desk.tape; for (const [id, c] of desk.charts) { const p = c.packet(desk.t, all); p.id = id; p.gen = gen; const g = foot.get(id); if (g && p.n) p.cells = c.cells(p.first ? p.n - 1 : p.from, p.n, g); say('bars', p, buffers(p)); } all = false; sendTools(); sendAccount();
   say('now', { t: desk.t, n: T.n, price: T.n ? T.price(T.n - 1) : null, gaps: desk.gaps.slice(-50) }); extras();
 }
 setInterval(() => { if (dirty) send(); }, 30);
@@ -46,6 +51,8 @@ const DO = {
   profs: d => { profs = d.list; if (d.set) { if (JSON.stringify(d.set) !== JSON.stringify(profSet)) { desk.profiles.reset(); daysAt = 0; } profSet = d.set; } profAsk = true; dirty = true; }, days: d => { daysQ = d.q; daysAt = 0; dirty = true; },
   // Zones are judged from their own time on: read the loaded trades again for new ones.
   rezone: d => { const w = desk.watch, z = d.zones; w.set(z, d.alerts); const fresh = [...z, ...d.alerts].filter(x => !w.get(x.id)); if (fresh.length && desk.tape.n) { const from = desk.tape.find(Math.min(...fresh.map(x => x.t))), last = w.last, min = w.min, keep = [w.zones, w.alerts]; w.zones = z.filter(x => fresh.includes(x)); w.alerts = d.alerts.filter(x => fresh.includes(x)); w.last = null; w.min = -1; for (const [f, a, b] of desk.tape.segs(from)) w.trades(f, a, b, true); [w.zones, w.alerts] = keep; w.last = last; w.min = min; } w.changed = true; dirty = true; },
+  account: d => { broker = new Broker(d.cfg, d.state); freshRun = !!d.fresh; dirty = true; }, acfg: d => { if (broker) { Object.assign(broker.cfg, d.cfg); if (d.balance != null) { broker.s.balance = d.balance; broker.snap(); } broker.changed = true; } dirty = true; },
+  trade: d => { if (!broker) return { error: 'No market is open' }; if (!desk.tape.n) return { error: 'No price yet' }; broker.book = desk.hasBook ? desk.book : null; const r = broker[d.do](...(d.args || [])); sendAccount(true); return r; },
   tools: d => { toolSet = { ...structuredClone(DEF), ...d.set }; slowAt = 0; bigGen = -1; dirty = true; }, ivbstats: d => ivbStats([...desk.profiles.dig.values()], desk.t, d.set),
   sums() { const f = { n: desk.tape.n, buy: 0, sell: 0, t: desk.t }; for (const [q, a, b] of desk.tape.segs(0)) for (let k = a * 4; k < b * 4; k += 4) if (q.rows[k + 1] >= 0x80000000) f.sell += q.rows[k + 3]; else f.buy += q.rows[k + 3]; return f; },
 };

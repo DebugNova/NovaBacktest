@@ -2,7 +2,7 @@
 // A tree is a panel name, or { dir: 'row' | 'col', w: [shares], kids: [trees] }.
 export const WORKSPACES = {
   bias: { name: 'Bias', tree: { dir: 'col', w: [0.68, 0.32], kids: [{ dir: 'row', w: [0.8, 0.2], kids: ['days', 'composite'] }, { dir: 'row', w: [0.5, 0.5], kids: ['zones', 'bias'] }] } },
-  execution: { name: 'Execution', tree: { dir: 'row', w: [0.8, 0.2], kids: ['chart', { dir: 'col', w: [0.62, 0.38], kids: ['order', 'checklist'] }] } },
+  execution: { name: 'Execution', tree: { dir: 'row', w: [0.8, 0.2], kids: ['chart', { dir: 'col', w: [0.68, 0.32], kids: ['order', 'checklist'] }] } },
   liquidity: { name: 'Liquidity', tree: { dir: 'row', w: [0.8, 0.2], kids: [{ dir: 'col', w: [0.78, 0.22], kids: ['heatmap', 'pressure'] }, { dir: 'col', w: [0.56, 0.28, 0.16], kids: ['ladder', 'tape', 'vola'] }] } },
 };
 export const leaves = t => typeof t === 'string' ? [t] : t.kids.flatMap(leaves);

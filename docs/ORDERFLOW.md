@@ -40,6 +40,13 @@ Tools read on from where they stopped (`update(tape)`), so a new trade never rec
 - `tooldefs.js`: names and settings of the tools. A new tool needs an entry there, a part in `ChartTools.update()`, a drawing in `toollayer.js` and its settings in `toolwin.js`.
 - The automatic filter for big trades is a share of all joined trades of the stored day before. It never uses later trades.
 
+## Paper trading
+
+- `calc/broker.js`: the engine, runs in the worker next to the calculations. Rules are at the top of the file. Every change makes a snapshot; `rewind(t)` goes back to it. Trades are told apart by their ID (`run()`), so reading the day again never fills an order twice.
+- `trading.js`: order panel, side panel, lines on the chart (`OrderLayer`), account files `userdata/flow/account-<mode>-<market>.json`.
+- `journal.js`, `calc/report.js`: journal and statistics. File `userdata/flow/journal.json`, pictures in `userdata/flow/shots/`.
+- A new replay day is a new run (`S.runNo`). Going back in the same run takes its later trades out of the journal.
+
 ## Checks by hand (use the internet)
 
 `node tools/flow/check-day.mjs BTCUSDT 2026-12-28`, `node tools/flow/check-live.mjs BTCUSDT`, `node tools/flow/speed.mjs BTCUSDT 2026-12-28`, `node tools/flow/compare-python.mjs`.
