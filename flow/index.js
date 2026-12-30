@@ -46,6 +46,10 @@ export function flowApi({ user, saveAtomic, loadJson, readBody }) {
       if (req.method === 'PUT') { const text = await readBody(req), v = JSON.parse(text); if (!v || typeof v !== 'object' || !Number.isInteger(v.v)) return send(res, 400, { error: 'Settings without a version' }); fs.mkdirSync(dir, { recursive: true }); saveAtomic(settings, text); return send(res, 200, { ok: true }); }
       return send(res, 200, fs.existsSync(settings) ? loadJson(settings) : {});
     }
+    if (name === 'store') { // small files of the view: drawings, journal, signals
+      if (!/^[A-Za-z0-9-]{3,60}$/.test(a || '')) return send(res, 400, { error: 'Bad name' }); const file = path.join(dir, a + '.json');
+      if (req.method === 'PUT') { const text = await readBody(req), v = JSON.parse(text); if (!v || typeof v !== 'object' || !Number.isInteger(v.v)) return send(res, 400, { error: 'File without a version' }); fs.mkdirSync(dir, { recursive: true }); saveAtomic(file, text); return send(res, 200, { ok: true }); } return send(res, 200, fs.existsSync(file) ? loadJson(file) : {});
+    }
     if (name === 'markets') { let list = {}, note = null; try { list = await markets(); } catch (e) { note = e.message; } return send(res, 200, { list: Object.values(list), chosen: rec.markets, note }); }
     if (name === 'recorder') {
       if (req.method === 'PUT') {

@@ -19,7 +19,8 @@ const DO = {
   // One finished candle forward, or back to the start of the running one.
   step(d) {
     feed.play(false); if (feed.mode !== 'replay' || !feed.files) return; const c = desk.charts.get(d.id); if (!c) return feed.jump(desk.t + d.dir * 60000); c.update(); const B = c.bars;
-    if (d.dir < 0) { let b = B.n - 1; if (b >= 0 && desk.t - B.slot(b) < 500) b--; return feed.jump(b >= 0 ? B.kind === 'time' ? B.slot(b) - 1 : B.t0[b] - 1 : desk.t - 60000); }
+    if (d.dir < 0 && B.kind === 'time') return feed.jump((Math.ceil(desk.t / B.size) - 1) * B.size);
+    if (d.dir < 0) { let b = B.n - 1; if (b >= 0 && desk.t - B.slot(b) < 500) b--; return feed.jump(b >= 0 ? B.t0[b] - 1 : desk.t - 60000); }
     if (B.kind === 'time') return feed.advance((Math.floor(desk.t / B.size) + 1) * B.size); const n = B.n, end = desk.t + 4 * 36e5; while (B.n === n && desk.t < end && !feed.turning) { feed.advance(desk.t + 500); c.update(); }
   },
   sums() { const f = { n: desk.tape.n, buy: 0, sell: 0, t: desk.t }; for (const [q, a, b] of desk.tape.segs(0)) for (let k = a * 4; k < b * 4; k += 4) if (q.rows[k + 1] >= 0x80000000) f.sell += q.rows[k + 3]; else f.buy += q.rows[k + 3]; return f; },

@@ -32,7 +32,7 @@ export class Feed {
     this.close(); const run = this.run; this.mode = 'live'; this.symbol = symbol; this.back = back; this.wait = []; this.today = null; const es = this.es = new this.Source(`${this.api}live/${symbol}`), on = (k, f) => es.addEventListener(k, e => { if (run === this.run) f(JSON.parse(e.data)); });
     on('hello', d => { this.skew = d.now - this.clock(); this.mk = d.market; this.sink.market?.(d.market); this.reload(run); }); on('status', s => { this.note = s; this.sink.status({ ...s, mode: 'live' }); });
     on('trades', a => { if (this.wait) this.wait.push(a); else this.take(a); }); on('book', d => this.sink.book({ t: d.t, full: d.full, bids: pairs(d.b), asks: pairs(d.a) }));
-    on('filled', d => { clearTimeout(this.reT); const ms = d.done ? 300 : Math.max(1000, 20000 - (this.clock() - (this.loaded || 0))); this.reT = setTimeout(() => run === this.run && this.reload(run), ms); });
+    on('filled', d => { clearTimeout(this.reT); const ms = d.done ? 300 : Math.max(500, (this.fills = Math.min(20000, (this.fills || 500) * 2)) - (this.clock() - (this.loaded || 0))); this.reT = setTimeout(() => run === this.run && this.reload(run), ms); });
     es.onerror = () => { if (run === this.run) this.sink.status({ light: 'reconnecting', mode: 'live', note: 'The server window does not answer' }); };
   }
   async reload(run) {
