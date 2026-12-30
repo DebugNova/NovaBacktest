@@ -3,7 +3,8 @@ import { WORKSPACES, repair } from './layout.js';
 export const V = 1;
 export const DEFAULTS = { v: V, face: 'flow', candlesAt: '#/sessions', ws: 'execution', side: '', sideW: 290, market: 'BTCUSDT', mode: 'live', tz: 'America/New_York', back: 1, speed: 8, replayDay: null, replayT: null, magnet: true, keepTool: false, drawStyle: {}, layouts: {},
   chart: { kind: 'time', size: 60000, favs: [['time', 60000], ['time', 300000], ['time', 900000], ['range', 200], ['range', 400]].map(([kind, size]) => ({ kind, size })), foot: false, style: 1, group: 0, imb: { on: true, ratio: 3, min: 0 }, bw: 9,
-    panes: [{ k: 'volume', on: true, h: 0.12 }, { k: 'delta', on: true, h: 0.14 }, { k: 'cvd', on: true, h: 0.18 }, { k: 'table', on: true, h: 0.1 }], rows: ['volume', 'delta', 'pct'], cvd: { start: 'utc', min: 0, max: 0, view: 'line' }, deltaPct: false, effort: true, vwap: [] } };
+    panes: [{ k: 'volume', on: true, h: 0.12 }, { k: 'delta', on: true, h: 0.14 }, { k: 'cvd', on: true, h: 0.18 }, { k: 'table', on: true, h: 0.1 }], rows: ['volume', 'delta', 'pct'], cvd: { start: 'utc', min: 0, max: 0, view: 'line' }, deltaPct: false, effort: true, vwap: [] },
+  prof: { edge: true, lines: true, visible: false, session: 'cash', type: 'volume', fixedType: 'both', share: 0.7, group: 0, periods: 'none', lvn: true, peak: true, hideCandles: false }, risk: { money: 100 }, bias: { n: 15, joins: {} }, sound: true };
 // Missing parts are filled with defaults, own choices stay. Lists are taken as they are.
 export const fill = (def, own) => own === undefined ? structuredClone(def) : def && typeof def === 'object' && !Array.isArray(def) && own && typeof own === 'object' ? { ...Object.fromEntries(Object.keys(def).map(k => [k, fill(def[k], own[k])])), ...Object.fromEntries(Object.entries(own).filter(([k]) => !(k in def))) } : own;
 export function upgrade(saved) {

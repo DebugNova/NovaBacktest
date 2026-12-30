@@ -11,3 +11,29 @@ A second face of the app at `#/flow`. `app.route()` loads `flow/view.js` only wh
 - `store.js`: default settings, `V`, `upgrade()`. File: `userdata/flow/settings.json`.
 
 Server: `server.js` hands `/api/flow/` to `flow/index.js`.
+
+## Data
+
+Prices are ticks, sizes are lots (smallest size step), times are UTC milliseconds. Everything is a whole number, so sums are exact.
+
+- `flow/collector.js`: one per market. Trades and book over WebSocket, repair of gaps by trade ID over REST, book rules in `calc/book.js`. Records also when no page is open.
+- `flow/tradelog.js`, `calc/format.js`: one file per market and day, 16 bytes per trade. A torn last row is cut off at the next start. `mergeDay()` adds missing older trades.
+- `flow/booklog.js`, `calc/bookformat.js`: a full picture every minute, changes every 5 seconds, squeezed.
+- `flow/history.js`: public files of the exchange, checked with their checksum, can be paused and resumed.
+- Folder: `%LOCALAPPDATA%\BacktestReplay\flow`, or `BT_FLOWDATA`. With `BT_USERDATA` set there is no internet and a throwaway folder, unless `BT_FLOW_EXCHANGE` names a pretend exchange (`tools/flow/fake-exchange.mjs`).
+- `calc/digest.js`: the short form of a day (volume per price for each half hour, minute candles), for profiles over many days.
+
+## From the server to the screen
+
+`worker.js` runs in a Web Worker. `feed.js` gives it one stream for live and replay: `reset, trades, book, time`. `calc/desk.js` holds the tape and all tools and hands out only what changed. The page talks to it through `core.js`.
+
+Tools read on from where they stopped (`update(tape)`), so a new trade never recalculates the day. Only finished candles (`bars.closed(t)`) may cause a mark or a signal.
+
+- `chart.js`: main chart. Footprint cells are fetched for the visible candles only (`series.js`). Things on top of it are layers: `draw`, `over`, `down`, `cursor`, `tags`, `range`.
+- `drawlayer.js`, `marks.js`: drawings and zones, stored per market in `userdata/flow/marks-<market>.json`.
+- `proflayer.js`, `calc/profiles.js`: volume profiles. `calc/zonewatch.js`: states of zones and alerts, trade by trade.
+- `bias.js`: Bias workspace. `zones.js`: levels, zones, alerts, sounds.
+
+## Checks by hand (use the internet)
+
+`node tools/flow/check-day.mjs BTCUSDT 2026-12-28`, `node tools/flow/check-live.mjs BTCUSDT`, `node tools/flow/speed.mjs BTCUSDT 2026-12-28`, `node tools/flow/compare-python.mjs`.

@@ -5,9 +5,10 @@ import { DIR, OFFLINE } from './config.js';
 import { market, markets } from './markets.js';
 import { Collector } from './collector.js';
 import { Downloads } from './history.js';
-import { dayInfo, folder, tradeFile, writeSafe } from './tradelog.js';
+import { dayInfo, folder, tradeFile, writeSafe, readDay } from './tradelog.js';
 import { bookFile, bookInfo, readRange } from './booklog.js';
 import { dayName } from '../public/js/flow/calc/format.js';
+import { digest } from '../public/js/flow/calc/digest.js';
 
 export const VERSION = 2;
 const send = (res, code, body) => { res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(body)); };
@@ -60,10 +61,14 @@ export function flowApi({ user, saveAtomic, loadJson, readBody }) {
     if (name === 'days') { await market(a).catch(e => { if (!/^[A-Z0-9]{5,20}$/.test(a || '')) throw e; }); return send(res, 200, days(a)); }
     if (name === 'space') return send(res, 200, space());
     if (name === 'downloads') { if (req.method === 'POST') { const v = await body(); if (v.do === 'add') { await market(v.symbol); if (!v.days?.length || !v.days.every(okDay)) return send(res, 400, { error: 'Choose a day' }); downloads.add(v.symbol, v.days.slice(0, 400)); } else if (v.do === 'pause' || v.do === 'resume') downloads.pause(v.do === 'pause'); else if (v.do === 'cancel') downloads.cancel(); else if (v.do === 'clear') downloads.clear(); } return send(res, 200, downloads.list()); }
-    if ((name === 'trades' || name === 'book' || name === 'forget') && !(/^[A-Z0-9]{5,20}$/.test(a || '') && okDay(b))) return send(res, 400, { error: 'Bad market or day' });
+    if ((name === 'trades' || name === 'book' || name === 'forget' || name === 'digest') && !(/^[A-Z0-9]{5,20}$/.test(a || '') && okDay(b))) return send(res, 400, { error: 'Bad market or day' });
     if (name === 'trades') { live.get(a)?.log.flush(); const f = tradeFile(a, b); if (!fs.existsSync(f)) return send(res, 404, { error: 'This day is not stored' }); const size = fs.statSync(f).size; res.writeHead(200, { 'content-type': 'application/octet-stream', 'content-length': size, 'cache-control': 'no-store' }); return fs.createReadStream(f, { end: size - 1, highWaterMark: 1 << 20 }).pipe(res); }
+    if (name === 'digest') { // kept next to the day and made again when the day has changed
+      const f = tradeFile(a, b), d = path.join(folder(a, 'digest'), b + '.bin'); if (!fs.existsSync(f)) return send(res, 404, { error: 'This day is not stored' }); if (!fs.existsSync(d) || fs.statSync(d).mtimeMs < fs.statSync(f).mtimeMs) writeSafe(d, digest(readDay(a, b)));
+      const size = fs.statSync(d).size; res.writeHead(200, { 'content-type': 'application/octet-stream', 'content-length': size, 'cache-control': 'no-store' }); return fs.createReadStream(d).pipe(res);
+    }
     if (name === 'book') { live.get(a)?.books.flush(); const out = readRange(a, b, +q.get('from') || 0, +q.get('to') || 9e15); res.writeHead(200, { 'content-type': 'application/octet-stream', 'content-length': out.length, 'cache-control': 'no-store' }); return res.end(out); }
-    if (name === 'forget' && req.method === 'POST') { const what = q.get('what'), today = b >= dayName(Date.now()); if (today && live.has(a)) return send(res, 409, { error: 'Today is still being recorded' }); if (what === 'trades') { for (const f of [tradeFile(a, b), tradeFile(a, b).replace(/bin$/, 'json')]) if (fs.existsSync(f)) fs.unlinkSync(f); } else if (what === 'book') { if (fs.existsSync(bookFile(a, b))) fs.unlinkSync(bookFile(a, b)); } else return send(res, 400, { error: 'What should be deleted?' }); return send(res, 200, { ok: true }); }
+    if (name === 'forget' && req.method === 'POST') { const what = q.get('what'), today = b >= dayName(Date.now()); if (today && live.has(a)) return send(res, 409, { error: 'Today is still being recorded' }); if (what === 'trades') { for (const f of [tradeFile(a, b), tradeFile(a, b).replace(/bin$/, 'json'), path.join(folder(a, 'digest'), b + '.bin')]) if (fs.existsSync(f)) fs.unlinkSync(f); } else if (what === 'book') { if (fs.existsSync(bookFile(a, b))) fs.unlinkSync(bookFile(a, b)); } else return send(res, 400, { error: 'What should be deleted?' }); return send(res, 200, { ok: true }); }
     if (name === 'cut' && process.env.BT_USERDATA) { const c = live.get(a); for (const k of ['trades', 'book']) c?.lost(k, c.socks[k]); return send(res, 200, { ok: !!c }); } // only for tests
     if (name === 'live') return stream(req, res, a);
     return send(res, 404, { error: 'Not found' });

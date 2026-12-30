@@ -4,6 +4,8 @@ import { Bars, footprint } from './bars.js';
 import { Cvd, Vwap, BigTrades } from './lines.js';
 import { Book } from './book.js';
 import { TMASK } from './format.js';
+import { ZoneWatch } from './zonewatch.js';
+import { Profiles } from './profiles.js';
 
 export const COLS = ['t', 't1', 'o', 'h', 'l', 'c', 'buy', 'sell', 'nb', 'ns', 'dmin', 'dmax'];
 export class ChartCalc {
@@ -25,12 +27,12 @@ export class ChartCalc {
   }
 }
 export class Desk {
-  constructor() { this.charts = new Map(); this.big = null; this.reset({}); }
-  reset(info) { this.info = info; this.tape = new Tape(); this.t = 0; this.book = new Book(); this.hasBook = false; this.gaps = []; this.lastId = null; this.lastT = 0; this.day = null; this.bigSet = this.bigSet || { gap: 50, keep: 0 }; this.big = new BigTrades(this.bigSet); for (const c of this.charts.values()) { c.tape = this.tape; const cfg = c.cfg; c.cfg = null; c.set(cfg); } }
+  constructor() { this.charts = new Map(); this.big = null; this.watch = new ZoneWatch(); this.profiles = new Profiles(this); this.reset({}); }
+  reset(info) { this.info = info; this.tape = new Tape(); this.t = 0; this.book = new Book(); this.hasBook = false; this.gaps = []; this.watch.reset(); this.profiles.reset(); this.lastId = null; this.lastT = 0; this.day = null; this.bigSet = this.bigSet || { gap: 50, keep: 0 }; this.big = new BigTrades(this.bigSet); for (const c of this.charts.values()) { c.tape = this.tape; const cfg = c.cfg; c.cfg = null; c.set(cfg); } }
   // Trade IDs have no holes. A jump means that trades are missing, so CVD and profiles are not reliable from there on.
-  trades(f, a, b) {
+  trades(f, a, b, past) {
     const R = f.rows; let id = this.lastId; for (let i = a, k = a * 4; i < b; i++, k += 4) { const x = f.base + R[k]; if (id !== null && x !== id + 1) this.gaps.push({ t0: i > a ? f.day + (R[k - 3] & TMASK) : this.lastT, t1: f.day + (R[k + 1] & TMASK), n: x - id - 1 }); id = x; }
-    if (b > a) { this.lastId = id; this.lastT = f.day + (R[(b - 1) * 4 + 1] & TMASK); } this.tape.add(f, a, b);
+    if (b > a) { this.lastId = id; this.lastT = f.day + (R[(b - 1) * 4 + 1] & TMASK); } this.tape.add(f, a, b); this.watch.trades(f, a, b, past);
   }
   onBook(e) { if (e.none || e.gap) { this.hasBook = false; if (e.gap) this.book.load([], []); return; } if (e.full) { this.book.load(e.bids, e.asks); this.hasBook = true; } else { for (const [p, s] of e.bids) this.book.update(1, p, s); for (const [p, s] of e.asks) this.book.update(-1, p, s); } }
   time(t) { this.t = t; this.big.update(this.tape).settle(t); }
