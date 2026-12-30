@@ -1,6 +1,7 @@
 // Sessions, trades and analytics pages.
 import { h, icon, ibtn, modal, confirmBox, field, select, usd, pn, api, toast, download, seg, menu } from './ui.js';
 import { entryTime, compute, groupBy, rBins, dayKey, sessionOf } from './stats.js';
+import { faceSwitch } from './flow/switch.js';
 import { NY, DAYS, MONTHS, fmtDate, fmtTime, fmtDur, isoDate } from './time.js';
 
 const UP = '#089981', DN = '#e5484d', BLUE = '#3987e5';
@@ -66,7 +67,7 @@ const wd = trades => { const g = groupBy(trades, t => DAYS[new Date(dayKey(t.clo
 const grpTable = (rows, name) => [[name, 'Trades', 'Win rate', 'P&L'], rows.map(r => [r.key, r.raw.n, pct(r.raw.winRate), usd(r.raw.pnl)])];
 const eqTable = st => [['Date', 'P&L', 'Balance'], st.equity.slice(1).map(p => [isoDate(NY.date(p.t)), usd(p.trade.pnl), usd(p.v)])];
 
-export const shell = (app, tab, ...content) => h('div', { class: 'shell' }, h('nav', { class: 'top' }, h('a', { class: 'logo', href: '#/sessions' }, icon('candles', 22), 'Backtest Replay'), ...[['sessions', 'Sessions', 'list'], ['trades', 'Trades', 'journal'], ['analytics', 'Analytics', 'chart']].map(([k, t, i]) => h('a', { href: '#/' + k, class: 'tab' + (k === tab ? ' on' : ''), 'aria-current': k === tab ? 'page' : null }, icon(i, 17), t)), h('span', { class: 'sp' }), ibtn('moon', 'Light or dark interface', () => app.toggleTheme()), ibtn('settings', 'Settings', () => app.openSettings())), h('main', {}, content));
+export const shell = (app, tab, ...content) => h('div', { class: 'shell' }, h('nav', { class: 'top' }, h('a', { class: 'logo', href: '#/sessions' }, icon('candles', 22), 'Backtest Replay'), ...[['sessions', 'Sessions', 'list'], ['trades', 'Trades', 'journal'], ['analytics', 'Analytics', 'chart']].map(([k, t, i]) => h('a', { href: '#/' + k, class: 'tab' + (k === tab ? ' on' : ''), 'aria-current': k === tab ? 'page' : null }, icon(i, 17), t)), h('span', { class: 'sp' }), faceSwitch(), ibtn('moon', 'Light or dark interface', () => app.toggleTheme()), ibtn('settings', 'Settings', () => app.openSettings())), h('main', {}, content));
 
 export function sessionForm(app, ses) {
   const m = app.meta, a = m.sections.m1, d0 = isoDate(new Date((a.from + 7 * 86400) * 1000)), d1 = isoDate(new Date(a.to * 1000)), fresh = !ses;

@@ -11,6 +11,10 @@ Last updated: 30 December 2026, version 1.4.0. All unit and browser tests pass. 
 - 19 indicators, including killzones, key opens, liquidity, structure, order blocks, fair value gaps
 - Higher timeframe candles beside the chart, up to four groups
 
+## Order flow view (being built, branch `order-flow`)
+
+Built in phases. The state of each phase is in `orderflow setup/STATUS.md`, how it works in `docs/ORDERFLOW.md`. The work stays on this computer: commit, never push.
+
 ## Latest changes (1.4.0)
 
 - Indicator window: an added indicator leaves the list and its row travels to "On this chart"; removing sends it back. Search, hide, settings, and a plus for a second EMA or SMA.

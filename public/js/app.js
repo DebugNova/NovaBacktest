@@ -9,6 +9,7 @@ import { groupTfs, validTf, MAX_GROUPS } from './htf.js';
 import { zone, NY, parseTf, nextNyTime, fmtFull, fmtDate, fmtTime, isoDate, hm, fmtDur, bucket, mod } from './time.js';
 import { sessionsPage, tradesPage, analyticsPage, sessionForm, editTrade, noTip } from './pages.js';
 import { dayKey, compute } from './stats.js';
+import { faceSwitch, startFace, rememberFace } from './flow/switch.js';
 
 const TFS = ['1m', '2m', '3m', '5m', '10m', '15m', '30m', '1h', '2h', '4h', 'D', 'W', 'M'], BAR_TFS = ['1m', '3m', '5m', '15m', '30m', '1h', '4h', 'D', 'W'];
 const THEMES = {
@@ -50,12 +51,14 @@ const app = {
       this.zone = zone(this.settings.tz); document.documentElement.dataset.theme = this.settings.theme;
       addEventListener('resize', () => { clearTimeout(this.rsT); this.rsT = setTimeout(() => { if (this.ses && this.el?.fav) { this.buildTop(); this.buildFavs(); } }, 120); }); addEventListener('hashchange', () => this.route()); addEventListener('keydown', e => this.key(e));
       addEventListener('visibilitychange', () => { if (document.hidden) this.flush(); }); addEventListener('beforeunload', e => { if (this.dirty) { this.flush(); e.preventDefault(); } });
-      await this.route();
+      await startFace(); await this.route();
     } catch (e) { console.error(e); put(root, h('div', { class: 'boot' }, h('h1', {}, 'Could not start'), h('p', {}, e.message), h('p', { class: 'dim' }, 'Check that the server window (start.bat) is still open, then reload.'), h('button', { class: 'btn primary', onclick: () => location.reload() }, 'Reload'))); }
   },
   async route() {
     noTip(); closeMenu(); const [, page, id] = location.hash.split('/'), root = document.getElementById('root');
     if (this.ses) await this.leave();
+    if (this.flow) { const f = this.flow; this.flow = null; await f.close(); }
+    rememberFace(this); if (page === 'flow') { this.lastPage = 'flow'; const m = await import('./flow/view.js'); if (location.hash.startsWith('#/flow') && !this.flow) { this.flow = m.openFlow(this, root); await this.flow.ready; } return; }
     if (page === 'chart' && id) return this.openSession(id, root);
     document.title = 'Backtest Replay';
     const fresh = this.lastPage !== page || !document.querySelector('main'), y = fresh ? 0 : document.querySelector('main')?.scrollTop || 0; this.lastPage = page;
@@ -172,7 +175,7 @@ const app = {
       h('div', { class: 'tfs' }, tfs.map(t => h('button', { class: t === c.tf ? 'on' : '', 'aria-pressed': String(t === c.tf), onclick: () => this.setTf(t) }, t)), ibtn('down', 'All timeframes', e => menu(e.currentTarget, [...TFS.map(t => ({ label: t, on: t === c.tf, act: () => this.setTf(t) })), '-', { label: 'Custom...', act: () => this.askTf('') }]), '', 15)),
       h('i', { class: 'vr' }), ibtn('candles', 'Chart type', e => types(e.currentTarget), 'hs'),
       h('button', { class: 'tbtn', title: 'Indicators (I)', 'aria-label': 'Indicators', onclick: () => this.openIndicators() }, icon('indicators', 18), h('span', {}, 'Indicators')), h('button', { class: 'tbtn' + (c.indicators.some(i => i.type === 'htf' && !i.hidden) ? ' lit' : ''), title: 'Higher timeframe candles beside the chart', 'aria-label': 'Higher timeframe candles', onclick: () => this.htfEditor(this.active) }, 'HTF'), h('a', { class: 'tbtn hs', href: '#/analytics', title: 'Results of this session', 'aria-label': 'Analytics', onclick: () => { this.filters = { ses: this.ses.id, side: 'all', tag: 'all', kz: 'all', range: 'all' }; } }, icon('chart', 18), h('span', {}, 'Analytics')),
-      h('i', { class: 'vr' }), ibtn('undo', 'Undo drawing (Ctrl+Z)', () => D.undo(), D.undoS.length ? '' : 'mute'), ibtn('redo', 'Redo drawing (Ctrl+Y)', () => D.redo(), D.redoS.length ? 'hs' : 'mute hs'), this.el.dock, h('span', { class: 'sp' }), h('span', { class: 'sname' }, this.ses.name),
+      h('i', { class: 'vr' }), ibtn('undo', 'Undo drawing (Ctrl+Z)', () => D.undo(), D.undoS.length ? '' : 'mute'), ibtn('redo', 'Redo drawing (Ctrl+Y)', () => D.redo(), D.redoS.length ? 'hs' : 'mute hs'), this.el.dock, h('span', { class: 'sp' }), h('span', { class: 'sname' }, this.ses.name), faceSwitch(),
       h('span', { class: 'small-only' }, [['order', 'Order', 'order'], ['journal', 'Journal', 'journal']].map(([k, t, i]) => ibtn(i, t, () => this.panel(k), this.settings.right === k ? 'on' : ''))),
       ibtn('layout', 'Chart layout', e => menu(e.currentTarget, [...Object.entries(LAYOUTS).map(([k, [t]]) => ({ label: t, on: this.ses.layout === k, act: () => { this.ses.layout = k; this.buildCharts(); this.buildTop(); this.touch(); } })), '-', { label: 'Enlarge this chart', key: 'Alt+Enter', on: this.el.grid.classList.contains('max'), act: () => this.maximize() }, { label: 'Scroll all charts together', on: this.settings.syncTime, act: () => { this.settings.syncTime = !this.settings.syncTime; this.saveSettings(); this.syncScroll(this.active); } }, { label: 'Sync crosshair', on: this.settings.syncCross, act: () => { this.settings.syncCross = !this.settings.syncCross; this.saveSettings(); } }]), 'hs'),
       ibtn('focus', 'Focus mode (F)', () => this.focusMode(), 'hs'), ibtn('camera', 'Save chart image', () => this.shot(), 'hs'), ibtn('settings', 'Settings', () => this.openSettings()), ibtn('more', 'More', e => menu(e.currentTarget, [...(small ? [{ label: 'Chart type...', icon: 'candles', act: () => types(this.el.top.lastChild) }, { label: 'Focus mode', icon: 'focus', act: () => this.focusMode() }, { label: 'Object tree', icon: 'layers', act: () => this.panel('objects') }, { label: 'Analytics', icon: 'chart', act: () => { location.hash = '#/analytics'; } }, { label: 'Save chart image', icon: 'camera', act: () => this.shot() }, '-'] : []), { label: 'Keyboard shortcuts', icon: 'keyboard', key: '?', act: () => this.openKeys() }, { label: this.settings.theme === 'dark' ? 'Light interface' : 'Dark interface', icon: 'moon', act: () => this.toggleTheme() }, { label: 'Full screen', icon: 'full', act: () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen().catch(() => toast('Full screen is blocked here')) }])));

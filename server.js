@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { exec } from 'node:child_process';
 import { buildSymbol, readConfig } from './scripts/build-data.js';
+import { flowApi } from './flow/index.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUB = path.join(ROOT, 'public');
@@ -38,6 +39,8 @@ const readBody = req => new Promise((ok, bad) => {
   req.on('end', () => ok(Buffer.concat(chunks).toString('utf8'))); req.on('error', bad);
 });
 
+const flow = flowApi({ user: USER, saveAtomic, loadJson, readBody });
+
 const server = http.createServer(async (req, res) => {
   try {
     const host = (req.headers.host || '').split(':')[0];
@@ -46,6 +49,7 @@ const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, 'http://localhost');
     const p = decodeURIComponent(url.pathname);
 
+    if (p.startsWith('/api/flow/')) return await flow(req, res, url, p);
     if (p === '/api/symbols') return json(res, 200, Object.values(meta).map(({ stamp, ...m }) => m));
     if (p.startsWith('/api/data/')) {
       const m = meta[p.slice(10)];

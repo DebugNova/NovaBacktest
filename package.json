@@ -7,7 +7,7 @@
   "scripts": {
     "start": "node server.js",
     "build-data": "node scripts/build-data.js --force",
-    "test": "node --test test/*.test.js",
+    "test": "node --test test/*.test.js test/flow/*.test.js",
     "test:browser": "node tools/browser/run.mjs"
   },
   "devDependencies": {

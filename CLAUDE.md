@@ -23,6 +23,16 @@ The owner often has the app open on port 5178. Files in `public/` are served fro
 - Nothing should pop in or out. Use the helpers in `motion.js`: `leave()` before removing, `flip()` for lists, `slideMark()` for a chosen button, `veil()` for the chart. Keep it under about 250 ms and never delay prices.
 - Interface text is short, plain English. Use `put()` instead of `replaceChildren()`; it skips empty values.
 
+## Order flow view
+
+A second face of the app at `#/flow`, switched at the top or with Alt+O. The candle view must not change because of it.
+
+- Code: `public/js/flow/` (view), `public/js/flow/calc/` (pure calculations, also run in Node), `public/css/flow.css`, `flow/` (server, everything under `/api/flow/`), `test/flow/`, `tools/browser/flow-*.cjs`.
+- Rules, phases and state: `orderflow setup/11-build-plan.md`, `PROMPTS.md`, `STATUS.md`. That folder is private study material and is not in git. Its pictures never go into the app.
+- Settings: `userdata/flow/`, with their own version `V` and `upgrade()` in `public/js/flow/store.js`.
+- Live and replay use the same event stream. Prices are whole ticks, times UTC milliseconds. No future data.
+- Style names of `app.css` such as `.row` and `.cell` also apply here. Pick other names for new parts.
+
 ## Where things are
 
 | File | Job |
