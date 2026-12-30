@@ -65,6 +65,8 @@
     await pg.keyboard.press('Shift+B'); await pg.waitForFunction(() => app.flow.acc.pos); const L = await acc(); ok(L.pos.entries >= 1, 'live order fills against the book'); await wait(800);
     await pg.reload(); await pg.waitForFunction(() => app.flow?.status?.mode === 'live' && app.flow.acc?.pos && app.flow.chart?.s.n > 20); ok((await acc()).pos.avg === L.pos.avg, 'live paper position is back after a reload');
     await pg.evaluate(() => app.flow.act('flat')); await wait(400); ok(await pg.evaluate(() => app.flow.journal().then(j => j.some(t => t.mode === 'live'))), 'live trade in the journal'); await shot('live');
+    // Funds, metals and currencies have other fees. The estimate in the order panel has to use them too.
+    await pg.evaluate(() => { app.flow.S.mode = 'live'; app.flow.setMarket('QQQUSDT'); }); await pg.waitForFunction(() => app.flow.market?.symbol === 'QQQUSDT' && app.flow.plan()?.lots > 0 && app.flow.plan().fee > 0, null, { timeout: 15000 }); const other = await pg.evaluate(() => { const p = app.flow.plan(); return p.fee / p.value; }); ok(Math.abs(other - 0.0008) < 0.00001, 'a fund costs ' + (other * 100).toFixed(3) + '% for in and out');
   });
   X.close(); process.exit();
 })();

@@ -30,7 +30,9 @@ test('recorded book and trades arrive in the order of time', async () => {
 test('live: trades that arrive while the day loads are neither lost nor doubled', async () => {
   const now = D + 2 * DAY - 1000 * 3600, H = {}; class Src { constructor() { H.es = this; this.f = {}; } addEventListener(k, f) { this.f[k] = f; } say(k, d) { this.f[k]({ data: JSON.stringify(d) }); } close() {} }
   const s = sink(), f = new Feed(s, { get, Source: Src, now: () => now }); await f.live('BTCUSDT', 1); H.es.say('hello', { now, market: { ...mk } }); const last = 26000 + 3999; H.es.say('trades', [last - 1, now, 480000, 5, last, now, 480000, 5, last + 1, now, 480001, -7]); await new Promise(r => setTimeout(r, 80)); H.es.say('trades', [last + 1, now, 480001, -7, last + 2, now, 480002, 3]);
-  assert.equal(s.last, last + 2); assert.equal(s.n, 20000 + 4000 + 2); f.close();
+  assert.equal(s.last, last + 2); assert.equal(s.n, 20000 + 4000 + 2); clearInterval(f.timer);
+  // The day before is kept in memory. That must not get in the way of the recorded book, which the heatmap asks for.
+  assert.ok((await f.past(B0, B0 + 60000)).length > 500, 'the recorded book, with a day before'); H.es.say('filled', { done: true }); assert.ok((await f.past(B0, B0 + 60000)).length > 500, 'and after today is complete'); f.close();
 });
 // The whole book comes only once. When it came before the stored trades were read, live stayed without a book after a replay.
 test('live: an order book that arrives while the day loads is not lost', async () => {

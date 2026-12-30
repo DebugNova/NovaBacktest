@@ -97,6 +97,8 @@ ETHUSDT, 34 days from 2026-11-02 to 2026-12-17, 61,193,505 trades read in 18 s. 
 
 Opening range: the session closed beyond the broken side on 12 of 34 days, 35.3%, likely between 21% and 52%. The slide for the Nasdaq says 63.5%.
 
+All seven setups together on one account, Bitcoin: 75 trades, 32% won, -0.50R per trade after costs, +0.02R before. A coin does as well in 84% of the cases.
+
 What this says, plainly:
 
 - **No setup has shown an edge.** F01, F02 and F04 are above zero on Bitcoin after costs, but with 5 to 13 trades that is no more than chance. On Ethereum F01 and F02 are below zero.
@@ -121,8 +123,8 @@ Found while using the view and fixed: opening Liquidity in replay stopped all ca
 |---|---|
 | Stored BTC day open under 3 s | 2.1 s for two days with 1.5 million trades each (Node, invented trades) |
 | Replay x400 without skipping | 400 times real speed reached, no trade missing |
-| Full redraw under 8 ms, 60 pictures per second while dragging | Measured in real Chrome in phases 4 and 6, about 1 ms for 300 footprint candles. Not measured again after phase 11, no Chrome here |
-| Trade on the chart under 300 ms | Not measured here, needs the exchange. Packets go out every 70 ms, the worker sends every 30 ms |
+| Full redraw under 8 ms, 60 pictures per second while dragging | 30 December, real Chrome, 1920 x 1080, 289 footprint candles, all tools on: 1.2 to 1.8 ms, 95% under 3 ms. Dragging: 133 to 142 pictures per second, 1 to 6 of 300 later than 17.5 ms |
+| Trade on the chart under 300 ms plus the internet | From the trade at Binance until it is drawn: 203 ms in the middle, 95% under 321 ms, worst 381 ms. The way through the internet alone takes 89 and 195 ms, so the app adds about 115 ms. While other downloads fill the line, everything comes up to a second later |
 | Four hours live with the heatmap | Only 52 minutes, with invented live trades and book, on Node: server 128 to 118 MB, calculations together with the pretend exchange 257 to 290 MB while 57,000 trades and 12,000 heatmap columns came in, no errors. The growth was a fault of the app, found and fixed afterwards, see below. Four hours in real Chrome still to be done |
 
 Memory in the live run, measured part by part (heap after clean-up, invented trades, 20 per second):
@@ -138,7 +140,7 @@ Open:
 
 - [ ] Four hours live with the heatmap in real Chrome: `node tools/flow/long-run.cjs <port> 240 <log file>`.
 - [x] `npm run test:browser` in real Chrome: all pass, also `flow-backtest` (28 checks), `flow-finish` (35), `flow-heat` with WebGL (11) and the small value window of `flow-chart` (17).
-- [ ] The second window and the light look were only seen on the stand-in page.
+- [x] Second window, light look, tour, templates, morning, evening and backtest page were looked at in real Chrome, with invented and with real days. Found and fixed: names of lines covered the price line and each other, the opening range vanished after a change of look or workspace, eight result boxes stood 7 + 1, the note of an empty heatmap lay on the bubbles, tiny volumes read ".0", the offer of the tour stayed while the tour ran.
 - [x] `flow-heat` failed now and then. Three real causes, all fixed: (1) the whole order book comes only once, and when it came before the stored trades were read, live stayed without a book after a replay (no ladder, paper orders without the real book). It now waits in `feed.js`. (2) A gap that live heard of a moment late was ignored, so the map went on with an old book. (3) After a gap the recording started up to a quarter second later than live. Both now use the time of the last change in the book (`pictureT` in `collector.js`).
 - [ ] Panels for order, setups and bias cannot be moved to a second window, on purpose.
 
@@ -156,7 +158,7 @@ Open, needs the owner's computer:
 
 - [x] `node tools/flow/check-markets.mjs` on 30 December 2026, 14:20 UTC: all 8 markets OK. Live trades and order book arrive, no trade missing, no difference to a second request. The currencies are very quiet: no trade in 30 seconds, the last one 4 to 10 minutes old.
 - [x] Files of past days exist for all 8 markets, the newest was 29 December 2026.
-- [ ] A look at all of it in real Chrome.
+- [x] A look at all 8 markets in real Chrome, live, and Nasdaq, S&P and gold also in replay. **Found and fixed: the live heatmap lost its recorded past**, and stayed empty on a quiet market, as soon as today was complete or a day before was stored. In `feed.js` one name stood for two things. The estimate of fees in the order panel used the fees of crypto everywhere.
 - [x] The start values were tested on the new markets, 2 November to 16 December 2026, same rules as above. **They do not work there.** Lines without trades are left out:
 
 | Market | Setup | Trades | Win rate | Before costs | After costs | Likely range | Profit factor | Drawdown | Losing streak | A coin does as well |
