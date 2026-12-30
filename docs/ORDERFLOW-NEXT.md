@@ -1,12 +1,12 @@
 # Order flow view: what is left
 
-Written 30 December 2026. How the view works: `docs/ORDERFLOW.md`. Phases 1 to 8 are done, phase 9 is built with open points, phases 10 and 11 have no code yet.
+Written 30 December 2026. How the view works: `docs/ORDERFLOW.md`. Phases 1 to 8 are done, phases 9 and 10 are built with open points, phase 11 is being built.
 
 The folder `orderflow setup/` holds the rules of the setups, pictures, build plan and STATUS.md. It is private study material: the repository must stay private, and its pictures never go into the app.
 
 ## Rules
 
-- The Candles view stays exactly as it is. Never touch `userdata/` or real recordings in tests. Never push or start phase 12 (Nasdaq data) or 13 (real orders) unless the owner says so.
+- The Candles view stays exactly as it is. Never touch `userdata/` or real recordings in tests. Commits go to `main` and are pushed, never with force. Never start phase 12 (Nasdaq data) or 13 (real orders) unless the owner says so.
 - No runtime dependencies, no build step, plain JavaScript modules. Prices are whole ticks, times UTC milliseconds.
 - No future data. Live, replay and backtest use the same modules. No second version of the logic.
 - Be honest: write down bad results, never tune a setup until it looks good.
@@ -29,7 +29,7 @@ Open:
 - [ ] Seen by eye: the zones of F08 are often very large, those of F05 often very thin.
 - [x] `flow-setups`, "0 signals on the invented day". Cause: after a change of day the page kept the setups of live (or of the day before) until the short forms of the older days were loaded. Their clock is later than the replay, so the test, and the owner, saw a finished but wrong panel. The worker now empties the setups at every restart of the stream. `test/flow/worker.test.js` fails without the fix.
 - [x] `flow-trading`, "reading 'x'". Cause: the test waited for `T >= t`, which live already meets, so on a busy computer it looked for the line before the replay was open. It now waits for the replay itself. The page also forgets the live clock at once when a replay opens.
-- [ ] After phase 9 only `flow-setups`, `flow-frame`, `flow-tools`, `flow-trading` and the unit tests were run. Run all browser tests.
+- [ ] All browser tests in real Chrome: `npm run test:browser`. The work of 30 December after phase 9 was done on a computer without Chrome. The order flow suites ran there on a stand-in page (no real layout, no graphics card), the candle suites could not run.
 - [ ] Two-hour live run with the heatmap: stopped after 30 minutes. Until then page 74 to 100 MB, Chrome 772 to 837 MB, 144 pictures per second, no errors, no growth seen. `node tools/flow/long-run.cjs <port> 120 <log file>`.
 - [ ] From phase 8: compare live and replay pictures over an hour (done: 25 columns). Flip and iceberg marks were never seen on real data. A VWAP that starts every week is built (Sunday 18:00 New York, needs all days since then).
 
@@ -48,18 +48,26 @@ First numbers, BTCUSDT, 2 November to 29 December 2026, in R per signal **before
 
 Nearly all of these are too few to judge. They are no proof of anything.
 
-## Phase 10, automatic backtest: to build
+## Phase 10, automatic backtest: built
 
-- Runs over all stored days with the same `Assistant` and the same `Broker` (`calc/broker.js`) as live and replay. For every day load the day before too, and the short forms (`calc/digest.js`) of older days, as `tools/flow/signals.mjs` does.
-- Choice of market, days, setup, settings, fees, slippage, risk. In a worker, with progress, can be stopped.
-- The newest 20% of the days are locked. Used once at the end, with a clear warning, and the use is recorded.
-- Report: number of trades, win rate, average R, profit factor, drawdown, longest losing streak, result per month, hour, bias and volatility, before and after costs, with a range of uncertainty. Comparison with random entries at the same times with the same stop and target (the `after.flip` value of each signal is the opposite direction).
-- Search over few settings (`META` in `setups/index.js`) with a warning about overfitting: show the neighbours and count the variants tried.
-- Every trade opens in replay with one click (`flow.replayDay(market, day, t)`).
-- For the IVB: how often does the session close beyond the range? `ivbStats()` in `calc/tools.js` has it. A slide for NQ says 63.5%, for crypto show the own value.
-- Done when: tests with invented days whose result is known by hand; the same day gives the same trades in backtest and replay; 30 days run in a reasonable, measured time; first real results for F01 to F06 and F08 on BTCUSDT are written down here, also if bad; docs and commit.
+- `calc/backtest.js`: `runDay()` runs one day through the same `Assistant` and the same `Broker` as live and replay. Every signal is traded alone on its own paper account, once with and once without costs. `account()` then picks what one account could have taken (one trade at a time, nothing against the bias, loss limit of the day). `splitDays()` locks the newest fifth.
+- `calc/btreport.js`: ranges (Wilson for the win rate, whole days drawn again for the average), the coin (`plain` against `flip` of every signal), the verdict in words, variants and neighbours of the search.
+- `btrun.js`, `btworker.js`: up to three workers, four days in a row each. The run goes on when the page is closed.
+- `testpage.js`: the page (key K). `userdata/flow/backtest.json` keeps every test, every variant and every use of the locked days, `btlast.json` the last report.
+- `node tools/flow/backtest.mjs BTCUSDT` runs all setups on the free days without the page and prints a table that can be pasted here. It does not touch the locked days.
+- Tests: `test/flow/backtest.test.js` (days checked by hand, same trades as the replay feed, no future) and `tools/browser/flow-backtest.cjs`.
 
-## Phase 11, finish: to build
+Decisions: the locked days are counted per market and setup, because the final check of one setup tells little about another. Own bias and own zones are off in the test, since they may have been set after the day was known. A drawn zone or bias can be switched on.
+
+Measured: 23 invented days with 1.2 million trades each took 20 seconds with seven setups on a computer with four cores, so 30 days take about half a minute.
+
+Open:
+
+- [ ] **First real results** for F01 to F06 and F08 on BTCUSDT and the own share of the opening range. The stored days are only on the owner's computer. Run `node tools/flow/backtest.mjs BTCUSDT` there and paste the table here, also if it is bad.
+- [ ] F09 was only tested on invented books. In the test it starts to read the book 15 minutes before the session, live it reads from the moment the page opens, so walls seen before that can differ.
+- [ ] Costs decide a lot. A round trip with market orders costs about 0.1% plus slippage. With a stop 0.2% away that is half an R on every trade.
+
+## Phase 11, finish: being built
 
 First use the view like a trader: plan a day in Bias, trade an opening in replay, watch Liquidity live. Write down what is slow, unclear or ugly, sort it, fix it.
 

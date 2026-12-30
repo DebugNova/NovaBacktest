@@ -2,7 +2,7 @@
 import http from 'node:http'; import crypto from 'node:crypto'; import zlib from 'node:zlib';
 const DAY = 864e5, day0 = Date.parse('2026-01-05T00:00:00Z');
 // Repeatable random walk. id 0 is at day0, one trade every `every` ms.
-export function fakeExchange({ every = 200, seed = 7, port = 0 } = {}) {
+export function fakeExchange({ every = 200, seed = 7, port = 0, days = 5 } = {}) {
   const cache = []; let r = seed, p = 500000; const rnd = () => (r = r * 48271 % 2147483647) / 2147483647, boot = Date.now(), live = 1e6, socks = new Set(); let book = 0, cut = 0;
   const upTo = id => { while (cache.length <= id) { const i = cache.length, wave = Math.sin(i / 9000) * 0.12 + Math.sin(i / 1700) * 0.1, m = rnd() < 0.5 - wave * 0.6; if (rnd() < 0.55) p += m ? -Math.ceil(rnd() * 4) : Math.ceil(rnd() * 4); const big = rnd() < 0.002; cache.push([p, Math.ceil((big ? 20000 : 300) * rnd() * rnd()) + 1, m]); } return cache[id]; };
   const T = id => day0 + id * every, liveT = id => boot + (id - live) * every, row = id => { const [q, s, m] = upTo(id % 1728000); return { a: id, p: (q / 10).toFixed(1), q: (s / 1000).toFixed(3), f: id, l: id, T: id >= live - 300000 ? liveT(id) : T(id), m }; }, nowId = () => live + Math.floor((Date.now() - boot) / every);
@@ -15,7 +15,7 @@ export function fakeExchange({ every = 200, seed = 7, port = 0 } = {}) {
     if (u.pathname.endsWith('/exchangeInfo')) return js({ symbols: ['BTCUSDT', 'ETHUSDT', 'SOLUSDT'].map(x => ({ symbol: x, baseAsset: x.slice(0, 3), quoteAsset: 'USDT', contractType: 'PERPETUAL', status: 'TRADING', filters: [{ filterType: 'PRICE_FILTER', tickSize: '0.10' }, { filterType: 'LOT_SIZE', stepSize: '0.001' }] })) });
     if (u.pathname.endsWith('/depth')) { const l = levels(); return js({ lastUpdateId: book, ...l }); }
     if (u.pathname.endsWith('/aggTrades')) { let id = g('fromId') != null ? +g('fromId') : live + Math.max(-300000, Math.ceil((+g('startTime') - boot) / every)); const n = Math.min(+g('limit') || 500, 1000), out = []; for (; out.length < n && id <= nowId(); id++) out.push(row(id)); return js(out); }
-    const f = /files\/\w+\/(\w+-aggTrades-(\d{4}-\d\d-\d\d)\.zip)(\.CHECKSUM)?$/.exec(u.pathname); if (f) { const d = Date.parse(f[2] + 'T00:00:00Z'); if (d < day0 || d >= day0 + 5 * DAY) { s.writeHead(404); return s.end(); } const z = zip(f[1]); if (f[3]) return s.end(crypto.createHash('sha256').update(z).digest('hex') + '  ' + f[1]); s.writeHead(200, { 'content-length': z.length }); return s.end(z); }
+    const f = /files\/\w+\/(\w+-aggTrades-(\d{4}-\d\d-\d\d)\.zip)(\.CHECKSUM)?$/.exec(u.pathname); if (f) { const d = Date.parse(f[2] + 'T00:00:00Z'); if (d < day0 || d >= day0 + days * DAY) { s.writeHead(404); return s.end(); } const z = zip(f[1]); if (f[3]) return s.end(crypto.createHash('sha256').update(z).digest('hex') + '  ' + f[1]); s.writeHead(200, { 'content-length': z.length }); return s.end(z); }
     s.writeHead(404); s.end('{}');
   });
   srv.on('upgrade', (q, sock) => {

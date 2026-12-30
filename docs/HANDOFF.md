@@ -11,9 +11,9 @@ Last updated: 30 December 2026, version 1.6.0. All unit and browser tests pass. 
 - 19 indicators, including killzones, key opens, liquidity, structure, order blocks, fair value gaps
 - Higher timeframe candles beside the chart, up to four groups
 
-## Order flow view (being built, branch `order-flow`)
+## Order flow view (being built, on `main`)
 
-Built in phases. The state of each phase is in `orderflow setup/STATUS.md`, how it works in `docs/ORDERFLOW.md`. The work stays on this computer: commit, never push.
+Built in phases. The state of each phase is in `orderflow setup/STATUS.md`, how it works in `docs/ORDERFLOW.md`. What is left is in `docs/ORDERFLOW-NEXT.md`. Commit and push to `main`, never with force.
 
 - Live charts for EURUSD, GBPUSD, gold, Nasdaq, S&P 500 and Bitcoin, see `docs/LIVE.md`
 

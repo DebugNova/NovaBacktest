@@ -27,7 +27,7 @@ Work is on the local git branch `order-flow`. Nothing is pushed to GitHub.
 | 7 | Paper trading and journal | done | 2026-12-30 | Both real trades give the same money at every step |
 | 8 | Heatmap and order book | built, checks open | 2026-12-30 | Live and replay give identical columns. Two-hour run missing, see open checks |
 | 9 | Setup assistant | built, checks open | 2026-12-30 | See docs/ORDERFLOW-NEXT.md |
-| 10 | Automatic backtest | open | | |
+| 10 | Automatic backtest | built, first real results missing | 2026-12-30 | Needs a run on the owner's computer, see docs/ORDERFLOW-NEXT.md |
 | 11 | Finish | open | | |
 | 12 | Nasdaq, S&P, currency futures | open | | Needs bought data |
 | 13 | Real orders | open | | Only when the owner clearly asks for it |

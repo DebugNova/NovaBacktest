@@ -63,6 +63,17 @@ Tools read on from where they stopped (`update(tape)`), so a new trade never rec
 - Bias comes from the notes of the day, else from the suggestion (`hintOf()`). Setups against it are grey and silent. The app never sends an order by itself.
 - What is left to build: `docs/ORDERFLOW-NEXT.md`.
 
+## Automatic backtest
+
+- `calc/backtest.js` runs a day through `Assistant` and `Broker`, nothing of its own except the clock: first everything before second S, then what the assistant says about S. `calc/btreport.js` judges the result.
+- `btrun.js` hands out the days to `btworker.js`. The run belongs to `flow.bt`, not to the page, so it goes on while you look at the charts.
+- `testpage.js`: page, search, locked days, log of everything that was tried. Files: `userdata/flow/backtest.json`, `btlast.json`.
+- Without the page: `node tools/flow/backtest.mjs BTCUSDT F01 F03`.
+
+## Tests without a browser
+
+`tools/flow/node-worker.mjs` runs the real `worker.js` in Node, so `test/flow/worker.test.js` can check page and worker together. `test/flow/invent.mjs` makes days whose result is known.
+
 ## Checks by hand (use the internet)
 
 `node tools/flow/check-day.mjs BTCUSDT 2026-12-28`, `node tools/flow/check-live.mjs BTCUSDT`, `node tools/flow/speed.mjs BTCUSDT 2026-12-28`, `node tools/flow/compare-python.mjs`.

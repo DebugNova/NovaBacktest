@@ -19,6 +19,7 @@ import { JournalPage } from './journal.js';
 import { BigStore } from './bigstore.js';
 import { bookMethods } from './bookpanels.js';
 import { setupMethods } from './setupview.js';
+import { testMethods } from './testpage.js';
 import { autoGroup } from './calc/profiles.js';
 import { price } from './fmt.js';
 import { DAY, dayName, dayMs, dayOf } from './calc/format.js';
@@ -42,7 +43,7 @@ class Flow {
     this.listen(window, 'beforeunload', () => { this.keepTime(); this.flush(true); this.marks.flush(true); this.keepAccount(true); });
   }
   async close() {
-    this.closed = true; for (const f of this.undo.splice(0)) f(); this.ws?.clear(); this.data?.destroy(); this.journalPage?.destroy(); this.guide?.destroy(); this.keepAccount(); this.sideView?.destroy?.(); this.marks.flush(); this.core?.close(); await this.flush();
+    this.closed = true; for (const f of this.undo.splice(0)) f(); this.ws?.clear(); this.data?.destroy(); this.journalPage?.destroy(); this.guide?.destroy(); this.testPage?.destroy(); this.bt?.run?.stop(); this.keepAccount(); this.sideView?.destroy?.(); this.marks.flush(); this.core?.close(); await this.flush();
     delete document.documentElement.dataset.face; put(this.root);
   }
   save() { this.dirty = true; clearTimeout(this.saveT); this.saveT = setTimeout(() => this.flush(), 300); }
@@ -68,7 +69,7 @@ class Flow {
   // Hour of the New York clock on this day, as UTC milliseconds.
   nyTime(day, hour) { return NY.toUtc(dayMs(day) / 1000 + hour * 3600) * 1000; }
   setMarket(m) { if (m === this.S.market) return; this.S.market = m; this.S.replayT = null; this.buildTop(); this.openFeed(); this.save(); }
-  replayDay(sym, day, t) { const S = this.S; S.market = sym; S.mode = 'replay'; S.replayDay = day; S.replayT = t || null; this.showData(false); this.showJournal(false); this.hidden = false; this.buildTop(); this.openFeed(true); this.save(); }
+  replayDay(sym, day, t) { const S = this.S; S.market = sym; S.mode = 'replay'; S.replayDay = day; S.replayT = t || null; this.showData(false); this.showJournal(false); this.showTest(false); this.closeGuide(); this.hidden = false; this.buildTop(); this.openFeed(true); this.save(); }
   async jump(t) { if (this.S.mode !== 'replay' || !this.days) return; const d = dayName(dayOf(t)); if (!this.days.some(x => x.day === d)) return toast('This day is not stored', 'bad'); this.S.replayDay = d; try { await this.core.ask('jump', { t }); this.keepTime(); this.buildBar(); } catch (e) { toast(e.message, 'bad'); } }
   play(on = !this.playing) { if (this.S.mode === 'replay') { this.core.send('play', { on }); if (!on) this.keepTime(); } }
   // One crosshair for all panels: the same moment and the same price.
@@ -81,10 +82,10 @@ class Flow {
   // A random stored day without its date, so that you do not remember what happened.
   hiddenDay() { const l = (this.days || []).filter(d => !d.trades.missing && d.day !== this.S.replayDay && new Date(dayMs(d.day)).getUTCDay() % 6); if (!l.length) return toast('Download more days for this', 'bad'); const d = l[Math.floor(Math.random() * l.length)]; this.hidden = true; this.S.mode = 'replay'; this.S.replayDay = d.day; this.S.replayT = null; this.buildTop(); this.openFeed(true); toast('A random day. The date stays hidden until you show it'); }
   showJournal(on = !this.journalPage) {
-    if (on === !!this.journalPage) return; if (on) { this.showData(false); this.closeGuide(); this.play(false); this.journalPage = new JournalPage(this); this.el.main.hidden = true; this.el.main.after(this.journalPage.el); this.journalPage.enter(); } else { this.journalPage.destroy(); this.journalPage.el.remove(); this.journalPage = null; this.el.main.hidden = false; anim(this.el.main, [{ opacity: 0.2 }, { opacity: 1 }], 180); } this.el.jourB?.classList.toggle('on', on);
+    if (on === !!this.journalPage) return; if (on) { this.showData(false); this.showTest(false); this.closeGuide(); this.play(false); this.journalPage = new JournalPage(this); this.el.main.hidden = true; this.el.main.after(this.journalPage.el); this.journalPage.enter(); } else { this.journalPage.destroy(); this.journalPage.el.remove(); this.journalPage = null; this.el.main.hidden = false; anim(this.el.main, [{ opacity: 0.2 }, { opacity: 1 }], 180); } this.el.jourB?.classList.toggle('on', on);
   }
   showData(on = !this.data) {
-    if (on === !!this.data) return; if (on) { this.showJournal(false); this.closeGuide(); this.data = new DataPage(this); this.el.main.hidden = true; this.el.main.after(this.data.el); this.data.enter(); } else { this.data.destroy(); this.data.el.remove(); this.data = null; this.el.main.hidden = false; anim(this.el.main, [{ opacity: 0.2 }, { opacity: 1 }], 180); } this.el.dataB?.classList.toggle('on', on);
+    if (on === !!this.data) return; if (on) { this.showJournal(false); this.showTest(false); this.closeGuide(); this.data = new DataPage(this); this.el.main.hidden = true; this.el.main.after(this.data.el); this.data.enter(); } else { this.data.destroy(); this.data.el.remove(); this.data = null; this.el.main.hidden = false; anim(this.el.main, [{ opacity: 0.2 }, { opacity: 1 }], 180); } this.el.dataB?.classList.toggle('on', on);
   }
   showLight() {
     const s = this.status, k = s.light, M = { live: ['live', 'Live'], reconnecting: ['wait', 'Reconnecting'], delayed: ['wait', `Delayed ${((s.lag || 0) / 1000).toFixed(1)} s`], offline: ['off', 'Offline'], off: ['off', 'Not connected'], loading: ['wait', 'Loading'], replay: ['off', s.end ? 'End of the stored days' : 'Replay'], bad: ['bad', 'Error'] }[k] || ['off', k];
@@ -103,7 +104,7 @@ class Flow {
     put(E.top, faceSwitch(), h('i', { class: 'vr' }), E.market = h('button', { class: 'fmarket', title: 'Market', 'aria-label': 'Market', onclick: e => this.marketMenu(e.currentTarget) }, h('b', {}, S.market), icon('down', 13)), E.price = h('span', { class: 'fprice' }, this.last != null && this.market ? price(this.last, this.market) : ''),
       E.mode = seg([['live', 'Live'], ['replay', 'Replay']], S.mode, v => this.setMode(v), 'Live or replay'), h('i', { class: 'vr' }), tabs, h('span', { class: 'sp' }),
       E.vola = h('span', { class: 'fvola', title: 'Volatility of the day' }, this.vola?.word ? '' : 'Volatility: no data yet'), E.clock = h('button', { class: 'fclock', title: 'Time zone', onclick: () => this.openSettings() }), E.light = h('span', { class: 'light off', role: 'status', title: 'Connection to the exchange' }, h('i'), h('span', {}, 'Not connected')),
-      E.jourB = ibtn('journal', 'Journal and reports (J)', () => this.showJournal(), this.journalPage ? 'on' : ''), E.dataB = ibtn('save', 'Market data (D)', () => this.showData(), this.data ? 'on' : ''), ibtn('layout', 'Panels', e => this.ws.panelsMenu(e.currentTarget)), ibtn('settings', 'Settings', () => this.openSettings()), ibtn('keyboard', 'Keyboard shortcuts (?)', () => this.openKeys(), 'fkeys'));
+      E.jourB = ibtn('journal', 'Journal and reports (J)', () => this.showJournal(), this.journalPage ? 'on' : ''), E.testB = ibtn('dice', 'Backtest (K)', () => this.showTest(), this.testPage ? 'on' : ''), E.dataB = ibtn('save', 'Market data (D)', () => this.showData(), this.data ? 'on' : ''), ibtn('layout', 'Panels', e => this.ws.panelsMenu(e.currentTarget)), ibtn('settings', 'Settings', () => this.openSettings()), ibtn('keyboard', 'Keyboard shortcuts (?)', () => this.openKeys(), 'fkeys'));
     slideMark(tabs, 'ftabs'); this.shown = ''; this.tick(); if (this.status) this.showLight(); if (this.vola) this.showVola(this.vola);
   }
   async marketMenu(at) { let r; try { r = await api('flow/recorder'); } catch (e) { return toast(e.message, 'bad'); } menu(at, [...r.markets.map(m => ({ label: m, on: m === this.S.market, act: () => this.setMarket(m) })), '-', { label: 'Markets and data...', icon: 'save', act: () => this.showData(true) }]); }
@@ -155,7 +156,7 @@ class Flow {
     modal('Order flow settings', h('div', { class: 'form' }, field('Time zone', select(ZONES, S.tz, x => { v.tz = x; }), 'Sessions always follow New York time.'), field('Days before the current one', select([[0, 'None'], [1, 'One day'], [2, 'Two days'], [3, 'Three days'], [5, 'Five days']], S.back, x => { v.back = +x; }), 'More days need more memory. Only stored days can be shown.')), { width: 520, actions: [['Cancel', null], ['Save', () => { const again = v.back !== S.back; this.keepTime(); Object.assign(S, v); if (again) this.openFeed(); this.zone = zone(S.tz); this.shown = ''; this.tick(); this.save(); }, 'primary']] });
   }
   openKeys() {
-    const K = [['Alt+O', 'Candles or order flow'], ['1 2 3', 'Bias, Execution, Liquidity'], ['Space', 'Play or pause the replay'], ['Left, Right', 'One step back or forward'], ['Plus, minus', 'Faster or slower'], ['G', 'Go to a moment'], ['Shift+B, Shift+S', 'Buy or sell on paper'], ['Shift+E, H, X', 'Break even, close half, close all'], ['Shift+C', 'Cancel all orders'], ['J', 'Journal and reports'], ['D', 'Market data'], ['F', 'Setups explained'], ['H R T B M', 'Line, ray, trend line, box, measure'], ['V Z', 'Fixed profile, zone'], ['C', 'Hide or show the candles'], ['I', 'Order flow tools'], ['Del', 'Delete the chosen drawing'], ['End', 'Back to the newest candle'], ['Double-click a panel head', 'Enlarge a panel, or go back'], ['Drag a panel head', 'Swap two panels'], ['Escape', 'Back to all panels'], ['?', 'This list']];
+    const K = [['Alt+O', 'Candles or order flow'], ['1 2 3', 'Bias, Execution, Liquidity'], ['Space', 'Play or pause the replay'], ['Left, Right', 'One step back or forward'], ['Plus, minus', 'Faster or slower'], ['G', 'Go to a moment'], ['Shift+B, Shift+S', 'Buy or sell on paper'], ['Shift+E, H, X', 'Break even, close half, close all'], ['Shift+C', 'Cancel all orders'], ['J', 'Journal and reports'], ['K', 'Automatic backtest'], ['D', 'Market data'], ['F', 'Setups explained'], ['H R T B M', 'Line, ray, trend line, box, measure'], ['V Z', 'Fixed profile, zone'], ['C', 'Hide or show the candles'], ['I', 'Order flow tools'], ['Del', 'Delete the chosen drawing'], ['End', 'Back to the newest candle'], ['Double-click a panel head', 'Enlarge a panel, or go back'], ['Drag a panel head', 'Swap two panels'], ['Escape', 'Back to all panels'], ['?', 'This list']];
     modal('Keyboard shortcuts', h('dl', { class: 'fkeylist' }, K.map(([k, t]) => h('div', {}, h('dt', {}, h('kbd', {}, k)), h('dd', {}, t)))), { width: 480 });
   }
   toolKey(k) { const t = { h: 'hline', r: 'ray', t: 'trend', b: 'box', m: 'measure', v: 'prof', z: 'zone' }[k]; if (k === 'c' && this.chartPanel) { this.chartPanel.toggleCandles(); return true; } if (k === 'i' && this.chartPanel) { this.openTools(); return true; } if (!t || !this.chart && !(this.heatPanel && ['hline', 'ray', 'zone'].includes(t))) return false; this.setTool(this.tool === t ? 'cursor' : t); return true; }
@@ -163,8 +164,8 @@ class Flow {
     if (e.defaultPrevented || document.querySelector('.scrim') || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return; if (document.querySelector('.menu')) { if (e.key === 'Escape') closeMenu(); return; }
     if ((e.ctrlKey || e.metaKey) && !this.data) { if (/^[zy]$/i.test(e.key)) { e.preventDefault(); /y/i.test(e.key) || e.shiftKey ? this.marks.redo() : this.marks.undo(); } return; }
     if (e.ctrlKey || e.metaKey || e.altKey) return; const ids = Object.keys(WORKSPACES);
-    const k = e.key, S = this.S, at = SPEEDS.indexOf(S.speed); if (this.data) { if (k === 'Escape' || k === 'd') this.showData(false); return; } if (this.journalPage) { if (k === 'Escape' || k === 'j') this.showJournal(false); return; } if (this.guide) { if (k === 'Escape' || k === 'f') this.closeGuide(); return; }
-    const T = e.shiftKey && { b: () => this.submit(1), s: () => this.submit(-1), e: () => this.act('breakEven'), h: () => this.act('close', 0.5), x: () => this.act('close', 1), c: () => this.act('cancel', null) }[k.toLowerCase()]; if (T) { e.preventDefault(); return T(); } if (k === 'j') return this.showJournal(true);
+    const k = e.key, S = this.S, at = SPEEDS.indexOf(S.speed); if (this.data) { if (k === 'Escape' || k === 'd') this.showData(false); return; } if (this.journalPage) { if (k === 'Escape' || k === 'j') this.showJournal(false); return; } if (this.guide) { if (k === 'Escape' || k === 'f') this.closeGuide(); return; } if (this.testPage) { if (k === 'Escape' || k === 'k') this.showTest(false); return; }
+    const T = e.shiftKey && { b: () => this.submit(1), s: () => this.submit(-1), e: () => this.act('breakEven'), h: () => this.act('close', 0.5), x: () => this.act('close', 1), c: () => this.act('cancel', null) }[k.toLowerCase()]; if (T) { e.preventDefault(); return T(); } if (k === 'j') return this.showJournal(true); if (k === 'k') return this.showTest(true);
     if (k === ' ') { e.preventDefault(); document.activeElement?.blur(); this.play(); } else if (k === 'ArrowRight' || k === 'ArrowLeft') { e.preventDefault(); this.step(k === 'ArrowRight' ? 1 : -1); } else if (k === 'g' && S.mode === 'replay') { e.preventDefault(); this.askTime(); } else if (k === 'd') this.showData(true); else if (k === 'f') this.openGuide(this.setupSel?.slice(0, 3) || 'F01');
     else if (k === 'End' && this.heatPanel) this.heatPanel.toLast(); else if ((k === 'Delete' || k === 'Backspace') && this.marks.sel) { e.preventDefault(); this.marks.remove(this.marks.sel); } else if (k === 'End') this.chart?.toLast(); else if (this.toolKey(k)) e.preventDefault();
     else if ((k === '+' || k === '-') && SPEEDS[at + (k === '+' ? 1 : -1)]) this.speed(SPEEDS[at + (k === '+' ? 1 : -1)]);
@@ -172,4 +173,4 @@ class Flow {
     else if (e.key === 'Escape' && (this.tool !== 'cursor' || this.marks.sel || this.chartPanel?.draw.cancel())) { this.marks.sel = null; this.setTool('cursor'); } else if (e.key === 'Escape' && this.ws.L.max) this.ws.enlarge(); else if (e.key === '?') this.openKeys();
   }
 }
-Object.assign(Flow.prototype, zoneMethods, biasMethods, toolMethods, tradeMethods, bookMethods, setupMethods);
+Object.assign(Flow.prototype, zoneMethods, biasMethods, toolMethods, tradeMethods, bookMethods, setupMethods, testMethods);
