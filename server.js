@@ -94,4 +94,5 @@ server.on('error', e => {
   if (e.code === 'EADDRINUSE') { console.log(`Already running at ${link}`); open(); setTimeout(() => process.exit(0), 500); }
   else throw e;
 });
-server.listen(PORT, '127.0.0.1', () => { console.log(`Backtest app running at ${link}  (close this window to stop it)`); open(); });
+server.listen(PORT, '127.0.0.1', () => { flow.start(); console.log(`Backtest app running at ${link}  (close this window to stop it)`); open(); });
+for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => { flow.stop(); process.exit(0); });

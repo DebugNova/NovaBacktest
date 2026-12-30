@@ -1,24 +1,71 @@
 // Server part of the order flow view. Everything under /api/flow/ ends up here.
 import fs from 'node:fs';
 import path from 'node:path';
+import { DIR, OFFLINE } from './config.js';
+import { market, markets } from './markets.js';
+import { Collector } from './collector.js';
+import { Downloads } from './history.js';
+import { dayInfo, folder, tradeFile, writeSafe } from './tradelog.js';
+import { bookFile, bookInfo, readRange } from './booklog.js';
+import { dayName } from '../public/js/flow/calc/format.js';
 
-export const VERSION = 1;
+export const VERSION = 2;
 const send = (res, code, body) => { res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(body)); };
+const okDay = d => /^\d{4}-\d\d-\d\d$/.test(d || '') && !isNaN(Date.parse(d)), PACKET = 70, MINFREE = 5e9;
 
-// user: folder of the owner's settings. tools: helpers of server.js, so files are written the same safe way.
+// user: folder of the owner's settings. The other helpers belong to server.js, so files are written the same safe way.
 export function flowApi({ user, saveAtomic, loadJson, readBody }) {
-  const dir = path.join(user, 'flow'), settings = path.join(dir, 'settings.json');
-  return async function handle(req, res, url, p) {
-    const name = p.slice('/api/flow/'.length);
-    if (name === 'status') return send(res, 200, { ok: true, version: VERSION });
+  const dir = path.join(user, 'flow'), settings = path.join(dir, 'settings.json'), recFile = path.join(DIR, 'recorder.json'), live = new Map(), downloads = new Downloads(); let lowDisk = false;
+  let rec = { v: 1, markets: ['BTCUSDT', 'ETHUSDT'], record: [], bookDays: 0 }; try { rec = { ...rec, ...JSON.parse(fs.readFileSync(recFile, 'utf8')) }; } catch { /* first start */ }
+  const saveRec = () => writeSafe(recFile, JSON.stringify(rec));
+  const collector = async symbol => { let c = live.get(symbol); if (!c) { const mk = await market(symbol); c = live.get(symbol); if (!c) { c = new Collector(mk, { record: () => !lowDisk && rec.record.includes(symbol) }); live.set(symbol, c); c.start(); c.once('trade', () => setTimeout(() => c.fillToday(), 1500)); c.on('day', () => c.fillToday()); } } return c; };
+  const names = (symbol, kind) => { const d = folder(symbol, kind); return fs.existsSync(d) ? fs.readdirSync(d).filter(x => /^\d{4}-\d\d-\d\d\.bin$/.test(x)).map(x => x.slice(0, 10)) : []; };
+  const days = symbol => [...new Set([...names(symbol, 'trades'), ...names(symbol, 'book')])].sort().reverse().map(day => { let info = null; try { live.get(symbol)?.log.flush(); if (fs.existsSync(tradeFile(symbol, day))) info = dayInfo(symbol, day); } catch (e) { info = { broken: e.message }; } return { day, trades: info, book: bookInfo(symbol, day) }; });
+  // Old book recordings are removed only when the owner has set a limit.
+  function tidy() { try { const s = fs.statfsSync(fs.existsSync(DIR) ? DIR : path.parse(DIR).root); lowDisk = s.bavail * s.bsize < MINFREE; } catch { /* unknown */ } if (rec.bookDays > 0) { const old = dayName(Date.now() - rec.bookDays * 864e5); for (const m of rec.markets) for (const d of names(m, 'book')) if (d < old) fs.unlinkSync(bookFile(m, d)); } }
+  const space = () => { let trades = 0, book = 0; const free = (() => { try { const s = fs.statfsSync(DIR); return s.bavail * s.bsize; } catch { return null; } })(); if (fs.existsSync(DIR)) for (const m of fs.readdirSync(DIR)) for (const [k, add] of [['trades', n => { trades += n; }], ['book', n => { book += n; }]]) { const d = path.join(DIR, m, k); if (fs.existsSync(d)) for (const f of fs.readdirSync(d)) add(fs.statSync(path.join(d, f)).size); } return { trades, book, free, lowDisk, dir: DIR }; };
+
+  // Live events. Packets go out every 70 ms; if the browser is slow they grow, and no trade is ever left out.
+  async function stream(req, res, symbol) {
+    if (!OFFLINE && !rec.record.includes(symbol)) { if (!rec.markets.includes(symbol)) rec.markets.push(symbol); if (rec.off?.includes(symbol) !== true) rec.record.push(symbol); saveRec(); }
+    let c; try { c = await collector(symbol); } catch (e) { res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' }); res.write(`event: status\ndata: ${JSON.stringify({ light: OFFLINE ? 'offline' : 'reconnecting', note: e.message })}\n\nretry: 3000\n\n`); return res.end(); }
+    res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' }); let t = [], b = new Map(), a = new Map(), bt = 0, slow = false; const out = [];
+    const say = (name, d) => { out.push(`event: ${name}\ndata: ${JSON.stringify(d)}\n\n`); }, full = () => { b.clear(); a.clear(); if (c.sync.state === 'live') say('book', { full: true, t: c.now() + c.skew, b: [...c.sync.book.bids].flat(), a: [...c.sync.book.asks].flat() }); };
+    const on = { trade: x => t.push(x.id, x.t, x.price, x.side * x.lots), book: e => { for (const [p, s] of e.bids) b.set(p, s); for (const [p, s] of e.asks) a.set(p, s); bt = e.t; }, bookreset: full, status: s => say('status', s), filled: s => say('filled', s) };
+    say('hello', { symbol, market: c.mk, now: c.now() + c.skew }); say('status', c.status()); full(); for (const [k, f] of Object.entries(on)) c.on(k, f); let beat = 0;
+    const timer = setInterval(() => {
+      if (slow) return; if (t.length) { say('trades', t); t = []; } if (b.size || a.size) { say('book', { t: bt, b: [...b].flat(), a: [...a].flat() }); b.clear(); a.clear(); } if (++beat % 70 === 0) say('status', c.status());
+      if (out.length) { slow = !res.write(out.join('')); out.length = 0; }
+    }, PACKET); res.on('drain', () => { slow = false; });
+    res.on('close', () => { clearInterval(timer); for (const [k, f] of Object.entries(on)) c.off(k, f); });
+  }
+  async function handle(req, res, url, p) {
+    const [name, a, b] = p.slice('/api/flow/'.length).split('/'), q = url.searchParams, body = async () => JSON.parse(await readBody(req) || '{}');
+    if (name === 'status') return send(res, 200, { ok: true, version: VERSION, offline: OFFLINE, live: [...live].map(([k, c]) => ({ symbol: k, ...c.status() })) });
     if (name === 'settings') {
-      if (req.method === 'PUT') {
-        const text = await readBody(req), v = JSON.parse(text);
-        if (!v || typeof v !== 'object' || !Number.isInteger(v.v)) return send(res, 400, { error: 'Settings without a version' });
-        fs.mkdirSync(dir, { recursive: true }); saveAtomic(settings, text); return send(res, 200, { ok: true });
-      }
+      if (req.method === 'PUT') { const text = await readBody(req), v = JSON.parse(text); if (!v || typeof v !== 'object' || !Number.isInteger(v.v)) return send(res, 400, { error: 'Settings without a version' }); fs.mkdirSync(dir, { recursive: true }); saveAtomic(settings, text); return send(res, 200, { ok: true }); }
       return send(res, 200, fs.existsSync(settings) ? loadJson(settings) : {});
     }
+    if (name === 'markets') { let list = {}, note = null; try { list = await markets(); } catch (e) { note = e.message; } return send(res, 200, { list: Object.values(list), chosen: rec.markets, note }); }
+    if (name === 'recorder') {
+      if (req.method === 'PUT') {
+        const v = await body(); if (Array.isArray(v.markets)) { for (const m of v.markets) await market(m); rec.markets = v.markets; } if (Array.isArray(v.record)) { rec.off = rec.markets.filter(m => !v.record.includes(m)); rec.record = v.record.filter(m => rec.markets.includes(m)); } if (Number.isInteger(v.bookDays) && v.bookDays >= 0) rec.bookDays = v.bookDays; saveRec(); tidy();
+        for (const m of rec.record) collector(m).catch(() => {}); return send(res, 200, rec);
+      } return send(res, 200, rec);
+    }
+    if (name === 'days') { await market(a).catch(e => { if (!/^[A-Z0-9]{5,20}$/.test(a || '')) throw e; }); return send(res, 200, days(a)); }
+    if (name === 'space') return send(res, 200, space());
+    if (name === 'downloads') { if (req.method === 'POST') { const v = await body(); if (v.do === 'add') { await market(v.symbol); if (!v.days?.length || !v.days.every(okDay)) return send(res, 400, { error: 'Choose a day' }); downloads.add(v.symbol, v.days.slice(0, 400)); } else if (v.do === 'pause' || v.do === 'resume') downloads.pause(v.do === 'pause'); else if (v.do === 'cancel') downloads.cancel(); else if (v.do === 'clear') downloads.clear(); } return send(res, 200, downloads.list()); }
+    if ((name === 'trades' || name === 'book' || name === 'forget') && !(/^[A-Z0-9]{5,20}$/.test(a || '') && okDay(b))) return send(res, 400, { error: 'Bad market or day' });
+    if (name === 'trades') { live.get(a)?.log.flush(); const f = tradeFile(a, b); if (!fs.existsSync(f)) return send(res, 404, { error: 'This day is not stored' }); const size = fs.statSync(f).size; res.writeHead(200, { 'content-type': 'application/octet-stream', 'content-length': size, 'cache-control': 'no-store' }); return fs.createReadStream(f, { end: size - 1, highWaterMark: 1 << 20 }).pipe(res); }
+    if (name === 'book') { live.get(a)?.books.flush(); const out = readRange(a, b, +q.get('from') || 0, +q.get('to') || 9e15); res.writeHead(200, { 'content-type': 'application/octet-stream', 'content-length': out.length, 'cache-control': 'no-store' }); return res.end(out); }
+    if (name === 'forget' && req.method === 'POST') { const what = q.get('what'), today = b >= dayName(Date.now()); if (today && live.has(a)) return send(res, 409, { error: 'Today is still being recorded' }); if (what === 'trades') { for (const f of [tradeFile(a, b), tradeFile(a, b).replace(/bin$/, 'json')]) if (fs.existsSync(f)) fs.unlinkSync(f); } else if (what === 'book') { if (fs.existsSync(bookFile(a, b))) fs.unlinkSync(bookFile(a, b)); } else return send(res, 400, { error: 'What should be deleted?' }); return send(res, 200, { ok: true }); }
+    if (name === 'cut' && process.env.BT_USERDATA) { const c = live.get(a); for (const k of ['trades', 'book']) c?.lost(k, c.socks[k]); return send(res, 200, { ok: !!c }); } // only for tests
+    if (name === 'live') return stream(req, res, a);
     return send(res, 404, { error: 'Not found' });
-  };
+  }
+  // Called once the server really runs, so a second window never records twice.
+  handle.start = () => { tidy(); setInterval(tidy, 600e3).unref(); if (!OFFLINE) for (const m of rec.record) collector(m).catch(e => console.error('Order flow recording of', m, 'could not start:', e.message)); };
+  handle.stop = () => { for (const c of live.values()) c.stop(); live.clear(); };
+  handle.downloads = downloads; handle.collector = collector; return handle;
 }
