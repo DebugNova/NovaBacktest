@@ -1,0 +1,5 @@
+{
+  "port": 5178,
+  "dataDir": "../Trading/backtest",
+  "symbols": { "EURUSD": { "digits": 5, "pip": 0.0001, "contract": 100000, "description": "Euro / U.S. Dollar" } }
+}
