@@ -19,7 +19,7 @@ export function fakeExchange({ every = 200, seed = 7, port = 0, days = 5, thin =
     if (M && u.pathname.endsWith('/depth')) return js(M.depth(num('limit') || 500));
     if (M && u.pathname.endsWith('/aggTrades')) { const r = M.trades({ fromId: num('fromId'), startTime: num('startTime'), endTime: num('endTime'), limit: Math.min(num('limit') || 500, 1000) }); if (r) return js(r); s.writeHead(400); return s.end('{"code":-4166}'); }
     if (u.pathname.endsWith('/depth')) { const l = levels(); return js({ lastUpdateId: book, ...l }); }
-    if (u.pathname.endsWith('/aggTrades')) { let id = g('fromId') != null ? +g('fromId') : live + Math.max(-300000, Math.ceil((+g('startTime') - boot) / every)); const n = Math.min(+g('limit') || 500, 1000), out = []; for (; out.length < n && id <= nowId(); id++) out.push(row(id)); return js(out); }
+    if (u.pathname.endsWith('/aggTrades')) { const n = Math.min(+g('limit') || 500, 1000), out = []; let id = g('fromId') != null ? +g('fromId') : g('startTime') != null ? live + Math.max(-300000, Math.ceil((+g('startTime') - boot) / every)) : nowId() - n + 1; /* neither: the newest, like the real one */ for (; out.length < n && id <= nowId(); id++) out.push(row(id)); return js(out); }
     const f = /files\/\w+\/(\w+-aggTrades-(\d{4}-\d\d-\d\d)\.zip)(\.CHECKSUM)?$/.exec(u.pathname); if (f) { const d = Date.parse(f[2] + 'T00:00:00Z'), few = more(f[1].split('-')[0]); if (few ? !few.past.some(x => x.day === d) : d < day0 || d >= day0 + days * DAY) { s.writeHead(404); return s.end(); } const z = zip(f[1]); if (f[3]) return s.end(crypto.createHash('sha256').update(z).digest('hex') + '  ' + f[1]); s.writeHead(200, { 'content-length': z.length }); return s.end(z); }
     s.writeHead(404); s.end('{}');
   });

@@ -29,7 +29,7 @@ Open:
 - [ ] Seen by eye: the zones of F08 are often very large, those of F05 often very thin.
 - [x] `flow-setups`, "0 signals on the invented day". Cause: after a change of day the page kept the setups of live (or of the day before) until the short forms of the older days were loaded. Their clock is later than the replay, so the test, and the owner, saw a finished but wrong panel. The worker now empties the setups at every restart of the stream. `test/flow/worker.test.js` fails without the fix.
 - [x] `flow-trading`, "reading 'x'". Cause: the test waited for `T >= t`, which live already meets, so on a busy computer it looked for the line before the replay was open. It now waits for the replay itself. The page also forgets the live clock at once when a replay opens.
-- [ ] All browser tests in real Chrome: `npm run test:browser`. The work of 30 December after phase 9 was done on a computer without Chrome. The order flow suites ran there on a stand-in page (no real layout, no graphics card), the candle suites could not run.
+- [x] All browser tests in real Chrome, on the owner's computer, 30 December 2026: all 24 suites pass, candle view and order flow. All 179 unit tests pass too. Four faults were found, all in the tests: two files used the same port, a second server that backed out counted as started, the request limit of the pretend exchange stopped the gold test in the afternoon, and the pretend exchange answered "newest trade" with the oldest one (`flow-data`).
 - [ ] Two-hour live run with the heatmap: stopped after 30 minutes. Until then page 74 to 100 MB, Chrome 772 to 837 MB, 144 pictures per second, no errors, no growth seen. `node tools/flow/long-run.cjs <port> 120 <log file>`.
 - [ ] From phase 8: compare live and replay pictures over an hour (done: 25 columns). Flip and iceberg marks were never seen on real data. A VWAP that starts every week is built (Sunday 18:00 New York, needs all days since then).
 
@@ -95,7 +95,7 @@ Memory in the live run, measured part by part (heap after clean-up, invented tra
 Open:
 
 - [ ] Four hours live with the heatmap in real Chrome: `node tools/flow/long-run.cjs <port> 240 <log file>`.
-- [ ] `npm run test:browser` in real Chrome, above all `flow-backtest` and `flow-finish`. On the stand-in page (a simulated page without Chrome) all order flow suites pass except: WebGL and speed (not possible there), and the small value window of `flow-chart`.
+- [x] `npm run test:browser` in real Chrome: all pass, also `flow-backtest` (28 checks), `flow-finish` (35), `flow-heat` with WebGL (11) and the small value window of `flow-chart` (17).
 - [ ] The second window and the light look were only seen on the stand-in page.
 - [x] `flow-heat` failed now and then. Three real causes, all fixed: (1) the whole order book comes only once, and when it came before the stored trades were read, live stayed without a book after a replay (no ladder, paper orders without the real book). It now waits in `feed.js`. (2) A gap that live heard of a moment late was ignored, so the map went on with an old book. (3) After a gap the recording started up to a quarter second later than live. Both now use the time of the last change in the book (`pictureT` in `collector.js`).
 - [ ] Panels for order, setups and bias cannot be moved to a second window, on purpose.
@@ -112,8 +112,8 @@ Tested on an invented exchange only (`test/flow/markets.test.js`: list, live, qu
 
 Open, needs the owner's computer:
 
-- [ ] `node tools/flow/check-markets.mjs`. Nobody has seen the real live feed of these markets in this app yet. That they use the same addresses as Bitcoin comes from other programs, not from an own test. Contract type and settlement coin of the three currencies come from announcements.
-- [ ] Are there files of past days for QQQUSDT and the currencies? For XAUUSDT and SPYUSDT others use them. If not, replay works only on days recorded here.
+- [x] `node tools/flow/check-markets.mjs` on 30 December 2026, 14:20 UTC: all 8 markets OK. Live trades and order book arrive, no trade missing, no difference to a second request. The currencies are very quiet: no trade in 30 seconds, the last one 4 to 10 minutes old.
+- [x] Files of past days exist for all 8 markets, the newest was 29 December 2026.
 - [ ] A look at all of it in real Chrome.
 - [ ] The start values of the setups were chosen with Bitcoin in mind. Nothing is known about how they do on these markets. Volume is small, so big trades and walls mean less than on the CME.
 - [ ] Fees: the paper account counts 0.05% and 0.02%. Binance asked 0.04% and 0% for these markets on 4 November 2026, as an offer that can end.

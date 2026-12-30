@@ -10,7 +10,7 @@ import { fakeExchange } from '../../tools/flow/fake-exchange.mjs';
 import { nodeWorker } from '../../tools/flow/node-worker.mjs';
 import { SETDEF } from '../../public/js/flow/calc/setups/index.js';
 const root = fileURLToPath(new URL('../..', import.meta.url)), PORT = 5391, ud = fs.mkdtempSync(path.join(os.tmpdir(), 'flow-worker-')), X = await fakeExchange({ every: 1000 }), wait = ms => new Promise(r => setTimeout(r, ms));
-const srv = spawn(process.execPath, ['server.js'], { cwd: root, env: { ...process.env, PORT: String(PORT), BT_USERDATA: ud, BT_FLOWDATA: '', BT_FLOW_EXCHANGE: X.url } }); await new Promise(r => srv.stdout.on('data', d => /running/.test(d) && r()));
+const srv = spawn(process.execPath, ['server.js'], { cwd: root, env: { ...process.env, PORT: String(PORT), BT_USERDATA: ud, BT_FLOWDATA: '', BT_FLOW_EXCHANGE: X.url } }); await new Promise(r => srv.stdout.on('data', d => /app running/.test(d) && r()));
 const w = await nodeWorker('http://localhost:' + PORT), T = Date.parse('2026-01-08T19:00:00Z');
 test.after(() => { w.close(); srv.kill(); X.close(); fs.rmSync(ud, { recursive: true, force: true }); setTimeout(() => process.exit(), 200).unref(); });
 // What the page knows, collected the same way as in setupview.js.
