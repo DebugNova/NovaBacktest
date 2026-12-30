@@ -58,8 +58,8 @@ class Flow {
     C.on('now', d => { this.T = d.t; if (d.price != null && d.price !== this.last) { const up = d.price > (this.last ?? d.price); this.last = d.price; this.el.price.textContent = price(d.price, this.market); this.el.price.className = 'fprice ' + (up ? 'up' : 'dn'); } this.gaps = d.gaps; this.tick(); this.distances(); }); C.on('zones', d => { this.zstates = new Map(d.list.map(x => [x[0], x])); this.lists(); this.chart?.draw(); }); C.on('events', d => d.list.forEach(e => this.event(e))); C.on('reset', () => { this.pushZones(true); this.askDays(); });
   }
   async openFeed(fresh = false) {
-    const S = this.S; if (fresh) S.runNo = (S.runNo || 0) + 1; this.last = null; this.playing = false; if (this.marks.symbol !== S.market) this.marks.load(S.market); if (this.el.price) this.el.price.textContent = '';
-    if (S.mode === 'live') { this.T = null; await this.loadAccount(false); this.core.send('live', { symbol: S.market, back: S.back }); this.days = null; this.buildBar(); return; }
+    const S = this.S; if (fresh) S.runNo = (S.runNo || 0) + 1; this.last = null; this.T = null; this.playing = false; if (this.marks.symbol !== S.market) this.marks.load(S.market); if (this.el.price) this.el.price.textContent = '';
+    if (S.mode === 'live') { await this.loadAccount(false); this.core.send('live', { symbol: S.market, back: S.back }); this.days = null; this.buildBar(); return; }
     try {
       this.days = (await api('flow/days/' + S.market)).filter(d => d.trades?.sum); const day = this.days.find(d => d.day === S.replayDay)?.day || this.days.find(d => d.trades.source === 'history')?.day || this.days[0]?.day;
       if (!day) { this.core.send('close'); this.status = { light: 'off', note: 'No stored days' }; this.showLight(); this.buildBar(); return; } const t = S.replayT && dayName(dayOf(S.replayT)) === day ? S.replayT : this.nyTime(day, 9.25); S.replayDay = day; this.buildBar(); const acc = await this.loadAccount(fresh), from = !fresh && acc && dayName(dayOf(acc.t)) === day ? Math.max(t, acc.t) : t; await this.core.ask('replay', { symbol: S.market, day, t: from, back: S.back }); this.core.send('speed', { x: S.speed }); this.buildBar();

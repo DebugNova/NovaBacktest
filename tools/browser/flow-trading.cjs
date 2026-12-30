@@ -10,7 +10,7 @@
     for (let i = 0; i < 100; i++) { const l = await pg.evaluate(() => fetch('/api/flow/downloads').then(r => r.json())); if (l.jobs.length && l.jobs.every(j => j.state === 'done')) break; await wait(200); }
     const T0 = Date.parse('2026-01-07T14:45:00Z');
     await pg.evaluate(t => app.flow.replayDay('BTCUSDT', '2026-01-07', t), T0);
-    await pg.waitForFunction(t => app.flow.T >= t && app.flow.acc?.last && app.flow.chart?.s.n > 100, T0); await wait(500); await shot('plan');
+    await pg.waitForFunction(t => app.flow.T === t && app.flow.status.light === 'replay' && app.flow.acc?.last && app.flow.chart?.s.n > 100, T0); await wait(500); await shot('plan');
     const line = word => pg.evaluate(w => { const F = app.flow, c = F.chart, r = c.top.getBoundingClientRect(), l = F.chartPanel.orders.lines().find(x => x.t.startsWith(w)); return l && { x: r.left + 420, y: r.top + c.Y(l.p), p: l.p }; }, word);
     const drag = async (word, px) => { const l = await line(word); await pg.mouse.move(l.x, l.y); await pg.mouse.down(); await pg.mouse.move(l.x, l.y + px, { steps: 4 }); await pg.mouse.up(); await wait(250); };
 
@@ -39,7 +39,7 @@
 
     // reload keeps the open position
     await pg.evaluate(() => { app.flow.S.order.type = 'market'; app.flow.setSide(-1); }); await pg.keyboard.press('Shift+S'); await pg.waitForFunction(() => app.flow.acc.pos?.side === -1); const before = await acc(); await wait(900);
-    await pg.reload(); await pg.waitForFunction(() => app.flow?.acc?.pos); a = await acc(); ok(a.pos.avg === before.pos.avg && a.pos.lots === before.pos.lots && Math.abs(a.balance - before.balance) < 1e-6, 'the position is still there after a reload');
+    await pg.reload(); await pg.waitForFunction(() => app.flow?.acc?.pos && app.flow.T && app.flow.status.light === 'replay'); a = await acc(); ok(a.pos.avg === before.pos.avg && a.pos.lots === before.pos.lots && Math.abs(a.balance - before.balance) < 1e-6, 'the position is still there after a reload');
 
     // loss limit
     await pg.evaluate(async () => {
