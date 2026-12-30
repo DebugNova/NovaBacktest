@@ -3,7 +3,7 @@ import { parseTf, bucket } from './time.js';
 
 const FONT = '-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif', PAD = 8, BETWEEN = 30;
 // 'auto' picks the usual next timeframes up: a 1m chart gets 15m and 1h, 5m gets 1h and 4h, 15m gets 4h and D.
-const STEPS = [[120, ['15m', '1h', '4h', 'D']], [180, ['30m', '4h', 'D', 'W']], [600, ['1h', '4h', 'D', 'W']], [1800, ['4h', 'D', 'W', 'M']], [7200, ['D', 'W', 'M', 'M']], [Infinity, ['W', 'M', 'M', 'M']]];
+const STEPS = [[30, ['1m', '5m', '15m', '1h']], [120, ['15m', '1h', '4h', 'D']], [180, ['30m', '4h', 'D', 'W']], [600, ['1h', '4h', 'D', 'W']], [1800, ['4h', 'D', 'W', 'M']], [7200, ['D', 'W', 'M', 'M']], [Infinity, ['W', 'M', 'M', 'M']]];
 export const autoTf = (sec, k) => STEPS.find(s => sec <= s[0])[1][Math.min(3, k)];
 export const HTF_PARAMS = [
   { k: 'groups', def: [{ tf: 'auto', count: 4, w: 16, on: true }, { tf: 'auto', count: 1, w: 34, on: true }] },
@@ -21,7 +21,7 @@ function layout(c, ind) {
   let x = p.place === 'edge' ? c.W - tot : c.xi(S.n - 1) + c.barW / 2 + p.offset * k;
   const x0 = x;
   p.groups.forEach((g, i) => {
-    if (!g.on) return; const q = c.app.market.series(tfs[i]), n = Math.min(g.count, q.n), w = Math.max(3, Math.round(g.w * k) | 1), step = (g.w + PAD) * k;
+    if (!g.on) return; const q = c.market.series(tfs[i]), n = Math.min(g.count, q.n), w = Math.max(3, Math.round(g.w * k) | 1), step = (g.w + PAD) * k;
     out.push({ i, g, q, n, w, tf: tfs[i], x, xs: Array.from({ length: n }, (_, j) => Math.round(x + j * step)) }); x += g.count * step + BETWEEN * k;
   });
   return { out, x0 };
@@ -32,10 +32,10 @@ export function htfRange(c, ind) {
   for (const g of layout(c, ind).out) for (let k = 0; k < g.n; k++) { if (g.xs[k] > c.W || g.xs[k] < 0) continue; const i = g.q.n - g.n + k; hi = Math.max(hi, g.q.h[i]); lo = Math.min(lo, g.q.l[i]); }
   return hi > lo ? [hi, lo] : null;
 }
-const left = s => { const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60); return d ? `${d}d ${h}h` : h ? `${h}h ${String(m).padStart(2, '0')}m` : `${m}m`; };
+const left = s => { const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60); return d ? `${d}d ${h}h` : h ? `${h}h ${String(m).padStart(2, '0')}m` : m ? `${m}m` : `${Math.ceil(s)}s`; };
 
 export function drawHtf(ctx, c, ind) {
-  const p = ind.p, L = layout(c, ind), tk = c.tick, st = c.app.settings.chart, now = c.app.market.now, S = c.series, y = v => c.Y(v * tk), col = p.own ? { up: p.up, down: p.down, upB: '#0a0a0a', downB: p.down, upW: '#0a0a0a', downW: p.down } : { up: st.up, down: st.down, upB: st.upBorder, downB: st.downBorder, upW: st.upWick, downW: st.downWick };
+  const p = ind.p, L = layout(c, ind), tk = c.tick, st = c.app.settings.chart, now = c.market.now, S = c.series, y = v => c.Y(v * tk), col = p.own ? { up: p.up, down: p.down, upB: '#0a0a0a', downB: p.down, upW: '#0a0a0a', downW: p.down } : { up: st.up, down: st.down, upB: st.upBorder, downB: st.downBorder, upW: st.upWick, downW: st.downWick };
   if (!L.out.length || c.W < MIN_W) return;
   const seg = (a, b, yy, dash, al = 0.6) => { if (b < 0 || a > c.W) return; ctx.globalAlpha = al; ctx.strokeStyle = c.ink; ctx.lineWidth = 1; ctx.setLineDash(dash); ctx.beginPath(); ctx.moveTo(a, Math.round(yy) + 0.5); ctx.lineTo(b, Math.round(yy) + 0.5); ctx.stroke(); ctx.setLineDash([]); ctx.globalAlpha = 1; };
   if (p.div) { // where each candle of the first group begins on the chart

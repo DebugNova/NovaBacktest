@@ -2,7 +2,7 @@
 
 Written 30 December 2026. How the view works: `docs/ORDERFLOW.md`. Phases 1 to 8 are done, phase 9 is built with open points, phases 10 and 11 have no code yet.
 
-The folder `orderflow setup/` (rules of the setups, pictures, build plan, STATUS.md) is private study material and is not in git. Everything needed to go on without it is in this file and in `public/js/flow/calc/setups/index.js` (rules, start values, meaning of every setting).
+The folder `orderflow setup/` holds the rules of the setups, pictures, build plan and STATUS.md. It is private study material: the repository must stay private, and its pictures never go into the app.
 
 ## Rules
 
@@ -11,7 +11,7 @@ The folder `orderflow setup/` (rules of the setups, pictures, build plan, STATUS
 - No future data. Live, replay and backtest use the same modules. No second version of the logic.
 - Be honest: write down bad results, never tune a setup until it looks good.
 - The owner is a trader, not a programmer. Short, plain English in the app and in reports.
-- A second piece of work, "Live charts" for the candle side, lies uncommitted on the owner's computer and is not in this repository. Expect it in `server.js`, `app.js`, `chart.js`, `data.js`, `ui.js`, `index.html`, `run.mjs` and others. Keep changes to these files small.
+- "Live charts" for the candle side (`live/`, `docs/LIVE.md`) comes from another session and is in the repository since 30 December 2026. Do not change it for the order flow view.
 
 ## Phase 9, setup assistant: built
 
@@ -26,6 +26,7 @@ Open:
 - [ ] Only 5 signals each for F04 and F06 in 59 days, 10 were asked for. Try ETH.
 - [ ] After the look by eye two rules were corrected: F03 needs price accepted inside before an attempt, F02 does not enter once price has left the zone. The corrected signals were not looked at again.
 - [ ] Seen by eye: F06 also calls a slowly trending range a balance. The zones of F08 are often very large, those of F05 often very thin.
+- [ ] `flow-setups` passed in the owner's folder but failed once in a clean copy of commit c40a45d with "0 signals on the invented day". Cause not known. Look at this first.
 - [ ] `flow-trading` failed once while three other suites ran at the same time ("Cannot read properties of undefined (reading 'x')", a line on the chart was not found) and passed alone. Cause not known.
 - [ ] After phase 9 only `flow-setups`, `flow-frame`, `flow-tools`, `flow-trading` and the unit tests were run. Run all browser tests.
 - [ ] Two-hour live run with the heatmap: stopped after 30 minutes. Until then page 74 to 100 MB, Chrome 772 to 837 MB, 144 pictures per second, no errors, no growth seen. `node tools/flow/long-run.cjs <port> 120 <log file>`.

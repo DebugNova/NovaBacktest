@@ -1,4 +1,4 @@
-import { bucket, tradeSec, fromTradeSec, parseTf, isDaily, dayStart, mod } from './time.js';
+import { bucket, tradeSec, fromTradeSec, parseTf, isDaily, dayStart, tradingDay, mod, CALS } from './time.js';
 
 const cols = (buf, sec) => {
   const { n, offset } = sec, at = k => offset + k * n * 4;
@@ -23,7 +23,7 @@ export class Series {
     if (tf.sec % 3600 === 0 || isDaily(tf)) { if (h1.n) src.push([h1, false]); }
     src.push([m1, false]);
     let cap = 16;
-    for (const [s] of src) cap += tf.sec < 3600 && s === m1 ? Math.ceil(s.n / (tf.sec / 60) * 1.6) + 1000 : Math.ceil(s === m1 ? s.n / 40 : s.n) + 1000;
+    for (const [s] of src) cap += tf.sec < 3600 && s === m1 ? Math.min(s.n, Math.ceil(s.n / (tf.sec / 60) * 1.6)) + 1000 : Math.ceil(s === m1 ? s.n / 40 : s.n) + 1000;
     const t = new Uint32Array(cap), o = new Int32Array(cap), h = new Int32Array(cap), l = new Int32Array(cap), c = new Int32Array(cap), v = new Float32Array(cap), first = new Int32Array(cap);
     let k = -1, end = -1; const b = [0, 0];
     this.hist = 0; this.seedK = -1; this.seed = null;
@@ -35,7 +35,7 @@ export class Series {
       }
       for (let i = 0; i < s.n; i++) {
         let ti = s.t[i];
-        if (dates) { let d = ti / 86400; const wd = mod(d + 4, 7); if (wd === 0) d++; else if (wd === 6) d--; ti = dayStart(d) + 60; }
+        if (dates) { let d = ti / 86400; const wd = mod(d + 4, 7); if (!tf.cal?.all) { if (wd === 0) d++; else if (wd === 6) d--; } ti = dayStart(d, tf.cal) + 60; }
         if (ti >= end || k < 0) {
           bucket(ti, tf, b); end = b[1];
           if (k < 0 || b[0] !== t[k]) {
@@ -75,10 +75,10 @@ export class Series {
   idx(time) {
     const n = this.n;
     if (!n) return 0;
-    if (time < this.t[0]) return Math.round((tradeSec(time) - tradeSec(this.t[0])) / this.tf.sec);
+    const cal = this.tf.cal; if (time < this.t[0]) return Math.round((tradeSec(time, cal) - tradeSec(this.t[0], cal)) / this.tf.sec);
     const k = upper(this.t, time, n) - 1;
     if (k < n - 1) return k;
-    const f = this.tf.kind === 'M' ? (time - this.t[k]) / (30.44 * 86400) : (tradeSec(time) - tradeSec(this.t[k])) / this.tf.sec;
+    const f = this.tf.kind === 'M' ? (time - this.t[k]) / (30.44 * 86400) : (tradeSec(time, cal) - tradeSec(this.t[k], cal)) / this.tf.sec;
     return k + Math.max(0, Math.floor(f + 1e-6));
   }
   time(i) {
@@ -87,7 +87,7 @@ export class Series {
     if (i >= 0 && i < n) return this.t[i];
     const a = i < 0 ? 0 : n - 1, steps = i - a;
     if (this.tf.kind === 'M') { return bucket(this.t[a] + steps * 30.44 * 86400 + 10 * 86400, this.tf)[0]; }
-    return fromTradeSec(tradeSec(this.t[a]) + steps * this.tf.sec);
+    return fromTradeSec(tradeSec(this.t[a], this.tf.cal) + steps * this.tf.sec, this.tf.cal);
   }
 }
 
@@ -101,10 +101,11 @@ export function holidays(m1) {
 export class Market {
   // hideHolidays drops those days before any candle is built, so no timeframe, indicator or fill sees them.
   constructor(meta, buf, hideHolidays = false) {
-    this.meta = meta; this.tick = 10 ** -meta.digits;
+    this.meta = meta; this.tick = 10 ** -meta.digits; this.cal = CALS[meta.cal]; this.rates = meta.rates || null;
     this.m1 = cols(buf, meta.sections.m1); this.h1 = cols(buf, meta.sections.h1); this.d1 = cols(buf, meta.sections.d1);
     this.closed = [];
-    if (hideHolidays) {
+    // Forex only: short days of index futures and metals are real, for example the trading halts of March 2020.
+    if (hideHolidays && !this.cal) {
       const H = holidays(this.m1), m = this.m1; this.closed = H.map(d => d.t); let to = H.length ? H[0].i : m.n;
       H.forEach((d, k) => { const a = d.i + d.n, b = k + 1 < H.length ? H[k + 1].i : m.n; for (const c of 'tohlcv') m[c].copyWithin(to, a, b); to += b - a; });
       for (const c of 'tohlcv') m[c] = m[c].subarray(0, to); m.n = to;
@@ -122,17 +123,26 @@ export class Market {
     return new Market(meta, buf.buffer, hideHolidays);
   }
   series(tfId) {
-    const tf = typeof tfId === 'string' ? parseTf(tfId) : tfId;
+    const tf = typeof tfId === 'string' ? this.tf(tfId) : tfId;
     let s = this.map.get(tf.id);
-    if (!s) { s = new Series(this, tf); this.map.set(tf.id, s); s.sync(); }
+    if (!s) { s = this.make(tf); this.map.set(tf.id, s); s.sync(); }
     return s;
   }
+  tf(id) { const t = parseTf(id); return t && this.cal ? { ...t, cal: this.cal, sec: t.kind === 'W' && this.cal.all ? 604800 : t.sec } : t; }
+  make(tf) { return new Series(this, tf); }
+  // Changes whenever something calculated from candles may have changed.
+  get rev() { return this.cur; }
   // Number of minutes fully closed at time T.
   countAt(T) { return upper(this.m1.t, T - 60, this.m1.n); }
   setNow(T) { this.now = T; this.cur = this.countAt(T); for (const s of this.map.values()) s.sync(); }
   // Whether trading is going on right after t (false at weekends and holidays).
   open(t) { const i = upper(this.m1.t, t - 1, this.m1.n); return i < this.m1.n && this.m1.t[i] - t < 1800; }
   nextOpen(t) { const i = upper(this.m1.t, t - 1, this.m1.n); return i < this.m1.n ? this.m1.t[i] : null; }
+  // Dollars for one unit of the currency the prices are in. Other markets use the last daily close before t, so nothing from the future is used.
+  rate(t, price) {
+    const q = this.meta.quote; if (!q || q === 'USD') return 1; if (this.meta.symbol.startsWith('USD')) return 1 / price;
+    const R = this.rates; if (!R?.length) return 1; const day = tradingDay(t) * 86400; let lo = 0, hi = R.length; while (lo < hi) { const m = (lo + hi) >>> 1; if (R[m][0] < day) lo = m + 1; else hi = m; } return R[Math.max(0, lo - 1)][1];
+  }
   price() { return this.cur ? this.m1.c[this.cur - 1] * this.tick : 0; }
   // Time at which the next / previous candle of tf completes.
   next(tf, T = this.now) { const i = this.countAt(T); return i >= this.m1.n ? null : Math.max(bucket(this.m1.t[i], tf)[1], T + 60); }

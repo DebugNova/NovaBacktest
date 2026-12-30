@@ -1,5 +1,5 @@
 // Canvas chart: candles, axes, panes, crosshair, drawings and draggable orders.
-import { bucket, MONTHS, DAYS, isDaily, labelDate, fmtDate, fmtTime } from './time.js';
+import { bucket, MONTHS, DAYS, isDaily, labelDate, fmtDate, fmtTime, fmtSec } from './time.js';
 import { TOOLS, FREE, paint, hit, hitHandle, moveHandle, smartFit, rgba } from './drawings.js';
 import { CALM, anim, leave } from './motion.js';
 import { DEFS, drawMain, subData, indLabel } from './indicators.js';
@@ -23,15 +23,19 @@ export class Chart {
     this.barW = cfg.barW || 8; this.auto = true; this.lo = 0; this.hi = 1; this.mouse = null; this.pending = null; this.drag = null; this.hoverD = null; this.zones = [];
     this.kin = null; this.zoomA = null; this.snap = true; this.need = 0; this.drew = [false, false]; // whether the last two presses were used by a drawing tool
     this.ptrs = new Map(); this.axisTags = []; this.slots = []; this.hotspots = []; this.cache = new Map(); this.touch = false;
-    this.series = app.market.series(cfg.tf); this.right = this.series.n + 12;
+    this.subs = []; this.top = 0; this.bottom = 1; this.series = this.market.series(cfg.tf); this.axis(); this.right = this.series.n + 12;
     this.ro = new ResizeObserver(() => this.resize()); this.ro.observe(host);
     this.bind(); this.buildLegend(); this.resize(); this.scrollToLast();
   }
   destroy() { this.ro.disconnect(); cancelAnimationFrame(this.raf); this.raf = 1; this.host.innerHTML = ''; this.host.className = ''; this.host.replaceWith(this.host.cloneNode(false)); }
-  get tick() { return this.app.market.tick; }
-  get pip() { return this.app.market.meta.pip; }
+  // In the backtest every chart shows the same market, in Live each chart has its own.
+  get market() { return this.app.marketOf(this); }
+  get draws() { return this.app.drawingsOf(this); }
+  get tick() { return this.market.tick; }
+  get pip() { return this.market.meta.pip; }
+  get word() { return this.market.meta.word || 'pips'; }
   get ink() { return this.app.settings.chart.text; }
-  fmt(p) { return p.toFixed(this.app.market.meta.digits); }
+  fmt(p) { return p.toFixed(this.market.meta.digits); }
 
   // ---- geometry
   xi(i) { return this.W - (this.right - i) * this.barW; }
@@ -42,12 +46,20 @@ export class Chart {
   P(y) { return this.hi - (y - this.top) / (this.bottom - this.top) * (this.hi - this.lo); }
   resize() {
     const r = this.host.getBoundingClientRect(); if (!r.width || !r.height) return;
-    this.dpr = window.devicePixelRatio || 1; const old = this.W, end = this.series.n - 1, gap = this.right - end; this.w = r.width; this.h = r.height; this.W = r.width - AXIS_W;
+    this.dpr = window.devicePixelRatio || 1; const old = this.W, end = this.series.n - 1, gap = this.right - end; this.w = r.width; this.h = r.height; this.W = r.width - this.axW;
     // Looking at the latest candles: keep them in the same place, with room for what is drawn beside them.
     if (old && gap >= 0 && gap < old / this.barW && old !== this.W) { const o = this.W; this.W = old; const roomy = gap >= this.pad() - 1; this.W = o; this.right = end + (roomy ? Math.max(this.pad(), gap * o / old) : gap * o / old); }
     for (const c of [this.cv, this.ov]) { c.width = Math.round(r.width * this.dpr); c.height = Math.round(r.height * this.dpr); c.style.width = r.width + 'px'; c.style.height = r.height + 'px'; }
     if (this.lgAuto && this.lv && this.lgShut !== (this.h < 340 || this.w < 560)) this.buildLegend();
     if (!old) this.scrollToLast(); this.render();
+  }
+  // Long prices such as 27843.90 need a wider price scale.
+  axis() { const S = this.series, p = S.n ? this.fmt(S.c[S.n - 1] * this.tick).length : 7; this.axW = AXIS_W + Math.max(0, p - 7) * 7; if (this.w) this.W = this.w - this.axW; }
+  setSym(id) { this.veil(); this.still(); this.cfg.sym = id; this.pending = this.temp = null; this.hoverD = null; this.lines = []; this.zones = []; this.fvgKey = null; this.cache.clear(); this.series = this.market.series(this.cfg.tf); this.axis(); this.buildLegend(); this.scrollToLast(); }
+  // The candles were loaded again, usually with more history: stay where the view was.
+  reload() {
+    const s = this.series, n = s.n, end = n - 1, follow = !n || (end <= this.right && end >= this.right - this.W / this.barW), keep = this.right - end, t = n && s.time(Math.floor(this.right)), part = this.right - Math.floor(this.right);
+    this.fvgKey = null; this.cache.clear(); this.series = this.market.series(this.cfg.tf); this.axis(); this.slideTo = null; this.buildLegend(); if (!n) { this.veil(); return this.scrollToLast(); } this.right = follow ? this.series.n - 1 + keep : this.series.idx(t) + part; this.draw();
   }
   // Room kept free to the right of the last candle, more when higher timeframe candles are drawn there.
   pad() { const q = this.cfg.indicators.find(i => i.type === 'htf' && !i.hidden), w = this.W || 800; return Math.max(6, (q ? Math.min(w * 0.6, htfWidth(q, w) + q.p.offset * htfScale(w) + 6) : w * 0.12) / this.barW); }
@@ -63,9 +75,9 @@ export class Chart {
   setTf(id) {
     this.veil(); this.still();
     const s = this.series, n = s.n, last = n - 1 <= this.right && n - 1 >= this.right - this.W / this.barW, t = s.time(Math.round(this.right));
-    this.cfg.tf = id; this.series = this.app.market.series(id); this.auto = true; this.fvgKey = null; this.pending = null;
+    this.cfg.tf = id; this.series = this.market.series(id); this.auto = true; this.fvgKey = null; this.pending = null;
     if (last) this.scrollToLast(); else { this.right = this.series.idx(t); this.draw(); }
-    this.buildLegend();
+    this.buildLegend(); this.app.live?.need(this.cfg.sym);
   }
   // Called around a replay move so the view follows the newest candle.
   beforeMove() { this.n0 = this.series.n; this.keep = this.series.n - 1 - (this.slideTo ?? this.right); this.follow = this.keep <= 0 && -this.keep <= this.W / this.barW; }
@@ -96,7 +108,7 @@ export class Chart {
     if (full) { if (this.render(dt) || moving) this.draw(); } else { this.overlay(); this.updateLegend(); }
   }
   // Results that only change when a candle does.
-  memo(key, fn) { const k = this.series.n + ':' + this.app.market.cur, id = this.series.tf.id + key, q = this.cache.get(id); if (q && q.k === k) return q.v; const v = fn(); if (this.cache.size > 40) this.cache.clear(); this.cache.set(id, { k, v }); return v; }
+  memo(key, fn) { const k = this.series.n + ':' + this.market.rev, id = this.series.tf.id + key, q = this.cache.get(id); if (q && q.k === k) return q.v; const v = fn(); if (this.cache.size > 40) this.cache.clear(); this.cache.set(id, { k, v }); return v; }
   // Slide a right-aligned label left until it clears the ones already placed.
   place(x, y, w) { for (let g = 0; g < 6; g++) { const o = this.slots.find(q => Math.abs(q.y - y) < 13 && x > q.x - q.w - 8 && x - w < q.x + 8); if (!o) break; x = o.x - o.w - 10; } this.slots.push({ x, y, w }); return x; }
   layout() {
@@ -108,7 +120,7 @@ export class Chart {
   }
   range() { return [Math.max(0, Math.floor(this.ix(0)) - 1), Math.min(this.series.n - 1, Math.ceil(this.right) + 1)]; }
   render(dt) {
-    if (!this.W || !this.series.n) return false;
+    if (!this.W) return false; if (!this.series.n) return this.blank();
     let easing = false; this.axisTags = []; this.slots = []; this.hotspots = []; this.labels = [];
     const { g, series: S, app } = this, st = app.settings.chart, tk = this.tick;
     this.layout(); this.right = Math.max(3, Math.min(S.n - 2 + this.W / this.barW, this.right));
@@ -134,7 +146,7 @@ export class Chart {
     for (const i of inds) if (!under.has(i.type) && i.type !== 'htf') drawMain(g, this, i, a, b);
     this.words(st);
     this.markers(a);
-    const D = app.drawings;
+    const D = this.draws;
     if (!D.hidden) for (const d of D.list) if (!d.hidden) paint(g, d, this, { selected: D.sel === d, hover: this.hoverD === d, editing: app.editing === d });
     if (this.pending) paint(g, this.pending, this, {});
     if (this.temp) paint(g, this.temp, this, {});
@@ -149,6 +161,11 @@ export class Chart {
     this.autoBtn.classList.toggle('on', this.auto); if (this.bgSet !== st.bg) { this.bgSet = st.bg; this.host.style.setProperty('--cbg', st.bg); } this.legend.classList.toggle('dark', parseInt(st.bg.slice(1, 3), 16) + parseInt(st.bg.slice(3, 5), 16) < 256);
     if (app.active === this && this.sent !== this.right) { this.sent = this.right; app.syncScroll(this); }
     this.overlay(); this.updateLegend(); return easing;
+  }
+  // No candles yet.
+  blank() {
+    const g = this.g, st = this.app.settings.chart; this.layout(); this.subs = []; this.bottom = this.h - AXIS_H; this.lines = []; this.zones = []; g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0); g.fillStyle = st.bg; g.fillRect(0, 0, this.w, this.h);
+    g.fillStyle = st.text; g.globalAlpha = 0.7; g.font = `14px ${FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(this.app.live?.waiting(this) || '', this.w / 2, this.h / 2); g.globalAlpha = 1; this.host.style.setProperty('--cbg', st.bg); return false;
   }
   // Names of levels and sessions go on last, outlined in the background color so candles never hide them.
   words(st) {
@@ -187,13 +204,13 @@ export class Chart {
   priceTicks(lo, hi, h) { const step = nice((hi - lo) / Math.max(2, h / 32)), out = []; for (let k = Math.ceil(lo / step); k * step <= hi; k++) out.push(k * step); return out; }
   timeTicks() {
     const S = this.series, tf = S.tf, z = this.app.zone, bw = this.barW, out = [], a = Math.floor(this.ix(0)) - 1, b = Math.ceil(this.right);
-    const step = isDaily(tf) ? 0 : [60, 120, 300, 600, 900, 1800, 3600, 7200, 10800, 14400, 21600, 43200].find(s => s >= tf.sec && s / tf.sec * bw >= 72);
+    const step = isDaily(tf) ? 0 : [5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 10800, 14400, 21600, 43200].find(s => s >= tf.sec && s / tf.sec * bw >= 72);
     let lvl = 0; if (!step) { const dpx = bw * 86400 / tf.sec; lvl = [1, 2, 5, 10, 21.7, 65, 130, 260, 520, 1300].findIndex(d => d * dpx >= 60); if (lvl < 0) lvl = 9; }
     let pk = null, pd = null, py = null, pm = null, lastX = -99, lastMaj = false;
     for (let i = a; i <= b; i++) {
       const t = S.time(i), dt = labelDate(t, tf, z), L = dt.getTime() / 1000, day = Math.floor(L / 86400), y = dt.getUTCFullYear(), m = dt.getUTCMonth();
       let key, txt, maj = false;
-      if (step) { key = Math.floor(L / step); txt = fmtTime(dt); if (pd !== null && day !== pd) { txt = String(dt.getUTCDate()); maj = true; } }
+      if (step) { key = Math.floor(L / step); txt = step < 60 ? fmtSec(dt) : fmtTime(dt); if (pd !== null && day !== pd) { txt = String(dt.getUTCDate()); maj = true; } }
       else { const week = Math.floor((day + 3) / 7); key = [day, Math.floor(day / 2), week, week >> 1, y * 12 + m, y * 4 + Math.floor(m / 3), y * 2 + Math.floor(m / 6), y, y >> 1, Math.floor(y / 5)][lvl]; txt = String(dt.getUTCDate()); }
       if (pm !== null && m !== pm) { txt = MONTHS[m]; maj = true; } if (py !== null && y !== py) { txt = String(y); maj = true; }
       if (pk !== null && (key !== pk || (step && day !== pd) || (lvl < 5 && !step && m !== pm))) {
@@ -207,19 +224,22 @@ export class Chart {
   }
   axes(tt, pt, st, last) {
     const g = this.g, x = this.W, line = rgba(st.text, 0.35);
-    g.fillStyle = st.bg; g.fillRect(x, 0, AXIS_W, this.h); g.fillRect(0, this.h - AXIS_H, this.w, AXIS_H);
+    g.fillStyle = st.bg; g.fillRect(x, 0, this.axW, this.h); g.fillRect(0, this.h - AXIS_H, this.w, AXIS_H);
     g.strokeStyle = line; g.lineWidth = 1; g.beginPath(); g.moveTo(x + 0.5, 0); g.lineTo(x + 0.5, this.h - AXIS_H); g.moveTo(0, this.h - AXIS_H + 0.5); g.lineTo(this.w, this.h - AXIS_H + 0.5); g.stroke();
     g.font = `12px ${FONT}`; g.fillStyle = st.text; g.textAlign = 'left'; g.textBaseline = 'middle';
     // Leave out scale numbers that a price tag would half cover.
-    const DR = this.app.drawings, tags = [last, ...this.axisTags.map(q => q.p), ...(this.lines || []).map(q => q.price), ...(DR.hidden ? [] : DR.list.filter(d => !d.hidden && (d.type === 'hline' || d.type === 'hray')).map(d => d.pts[0].p))].map(p => this.Y(p));
+    const DR = this.draws, tags = [last, ...this.axisTags.map(q => q.p), ...(this.lines || []).map(q => q.price), ...(DR.hidden ? [] : DR.list.filter(d => !d.hidden && (d.type === 'hline' || d.type === 'hray')).map(d => d.pts[0].p))].map(p => this.Y(p));
     for (const p of pt) { const y = this.Y(p); if (y > 8 && y < this.bottom - 6 && !tags.some(t => Math.abs(t - y) < 15)) g.fillText(this.fmt(p), x + 8, y); }
     g.textAlign = 'center';
     for (const q of tt) if (q.x > 18 && q.x < this.W - 14) { g.font = `${q.maj ? '600 ' : ''}12px ${FONT}`; g.fillText(q.txt, q.x, this.h - AXIS_H / 2 + 1); }
-    const tag = (p, bg, fg) => { const y = this.Y(p); if (y < 0 || y > this.bottom) return; g.fillStyle = bg; g.fillRect(x + 1, y - 9.5, AXIS_W - 1, 19); g.fillStyle = fg; g.font = `12px ${FONT}`; g.textAlign = 'left'; g.fillText(this.fmt(p), x + 8, y + 0.5); };
-    for (const q of this.axisTags) { const y = this.Y(q.p); if (y > 0 && y < this.bottom) { g.fillStyle = st.bg; g.fillRect(x + 1, y - 9, AXIS_W - 1, 18); g.strokeStyle = q.color; g.lineWidth = 1; g.strokeRect(x + 1.5, y - 8.5, AXIS_W - 3, 17); g.fillStyle = q.color; g.font = `12px ${FONT}`; g.textAlign = 'left'; g.fillText(this.fmt(q.p), x + 8, y + 0.5); } }
-    const D = this.app.drawings; if (!D.hidden) for (const d of D.list) if (!d.hidden && (d.type === 'hline' || d.type === 'hray')) tag(d.pts[0].p, d.style.color === 'auto' ? '#14161c' : d.style.color, '#fff');
+    const tag = (p, bg, fg) => { const y = this.Y(p); if (y < 0 || y > this.bottom) return; g.fillStyle = bg; g.fillRect(x + 1, y - 9.5, this.axW - 1, 19); g.fillStyle = fg; g.font = `12px ${FONT}`; g.textAlign = 'left'; g.fillText(this.fmt(p), x + 8, y + 0.5); };
+    for (const q of this.axisTags) { const y = this.Y(q.p); if (y > 0 && y < this.bottom) { g.fillStyle = st.bg; g.fillRect(x + 1, y - 9, this.axW - 1, 18); g.strokeStyle = q.color; g.lineWidth = 1; g.strokeRect(x + 1.5, y - 8.5, this.axW - 3, 17); g.fillStyle = q.color; g.font = `12px ${FONT}`; g.textAlign = 'left'; g.fillText(this.fmt(q.p), x + 8, y + 0.5); } }
+    const D = this.draws; if (!D.hidden) for (const d of D.list) if (!d.hidden && (d.type === 'hline' || d.type === 'hray')) tag(d.pts[0].p, d.style.color === 'auto' ? '#14161c' : d.style.color, '#fff');
     for (const z of this.lines || []) tag(z.price, z.color, '#fff');
-    tag(last, '#8d9099', '#0a0a0a');
+    const L = this.app.live; if (!L) return tag(last, '#8d9099', '#0a0a0a');
+    // Live: the price in the color of the running candle, with the time left in it.
+    const S = this.series, i = S.n - 1, col = S.c[i] >= S.o[i] ? '#067a67' : '#d93c42', y = this.Y(last), left = L.countdown(this), ask = L.ask(this); if (ask) tag(ask, '#7d828f', '#fff'); tag(last, col, '#fff');
+    if (left && y > 0 && y < this.bottom - 12) { g.fillStyle = col; g.fillRect(x + 1, y + 9, this.axW - 1, 15); g.fillStyle = '#fff'; g.globalAlpha = 0.85; g.font = `11px ${FONT}`; g.fillText(left, x + 8, y + 16); g.globalAlpha = 1; }
   }
   panes(a, b, st) {
     const g = this.g;
@@ -249,14 +269,14 @@ export class Chart {
   }
   // Position and order lines, with buttons on them.
   orders() {
-    const { g, app } = this, E = app.engine, L = this.lines = [], pv = this.linePreview; this.zones = [];
+    const { g, app } = this, E = app.engine, L = this.lines = app.live ? app.live.lines(this) : [], pv = this.linePreview; this.zones = [];
     const val = (id, k, v) => pv && pv.id === id && pv.k === k ? pv.price : v, usd = v => (v >= 0 ? '+$' : '-$') + Math.abs(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-    const legs = (x, entry, lots) => { for (const [k, name, col] of [['tp', 'TP', '#067a67'], ['sl', 'SL', '#d93c42']]) { const v = val(x.id, k, x[k]); if (v == null) continue; const m = (v - entry) * (x.side === 'buy' ? 1 : -1); L.push({ id: x.id, k, price: v, color: col, dash: [5, 4], drag: true, text: `${name}  ${usd(m * lots * E.cfg.contract)}  ${(m / this.pip).toFixed(1)} pips`, btns: [['✕', { act: 'clear', id: x.id, k }]] }); } };
+    const legs = (x, entry, lots) => { for (const [k, name, col] of [['tp', 'TP', '#067a67'], ['sl', 'SL', '#d93c42']]) { const v = val(x.id, k, x[k]); if (v == null) continue; const m = (v - entry) * (x.side === 'buy' ? 1 : -1); L.push({ id: x.id, k, price: v, color: col, dash: [5, 4], drag: true, text: `${name}  ${usd(m * lots * E.worth(v))}  ${(m / this.pip).toFixed(1)} ${this.word}`, btns: [['✕', { act: 'clear', id: x.id, k }]] }); } };
     const need = x => [['tp', 'TP'], ['sl', 'SL']].filter(([k]) => x[k] == null && !(pv && pv.id === x.id && pv.k === k)).map(([k, n]) => [n, { act: 'add', id: x.id, k }]);
     for (const p of E.positions) { L.push({ id: p.id, k: 'pos', price: p.entry, color: p.side === 'buy' ? '#1f5eff' : '#d93c42', text: `${p.side === 'buy' ? 'Long' : 'Short'} ${p.lots.toFixed(2)}   ${usd(E.floating(p))}`, btns: [...need(p), ['✕', { act: 'close', id: p.id }]] }); legs(p, p.entry, p.lots); }
     for (const o of E.orders) { const pr = val(o.id, 'price', o.price); L.push({ id: o.id, k: 'price', price: pr, color: '#5b6070', dash: [5, 4], drag: true, text: `${o.side === 'buy' ? 'Buy' : 'Sell'} ${o.type} ${o.lots.toFixed(2)}`, btns: [...need(o), ['✕', { act: 'cancel', id: o.id }]] }); const sh = pr - o.price; legs({ ...o, sl: o.sl == null ? null : o.sl + sh, tp: o.tp == null ? null : o.tp + sh }, pr, o.lots); }
     // The order being prepared in the order panel: drag its lines to set it up.
-    const dr = app.draftOrder();
+    const dr = app.live ? null : app.draftOrder();
     if (dr) {
       const pr = val('draft', 'price', dr.price), sh = pr - dr.price, mv = v => v == null ? null : v + sh; if (dr.type !== 'market') L.push({ id: 'draft', k: 'price', price: pr, color: '#7d828f', dash: [2, 3], drag: true, text: `${dr.side === 'buy' ? 'Buy' : 'Sell'} ${dr.type} ${dr.lots.toFixed(2)}, not placed`, btns: [['Place', { act: 'place', id: 'draft' }]] });
       const n = L.length; legs({ ...dr, id: 'draft', sl: mv(dr.sl), tp: mv(dr.tp) }, pr, dr.lots); for (const q of L.slice(n)) { q.dash = [2, 3]; q.text = 'Plan ' + q.text; }
@@ -277,15 +297,15 @@ export class Chart {
     const { o, app } = this, m = this.mouse, st = app.settings.chart; o.setTransform(this.dpr, 0, 0, this.dpr, 0, 0); o.clearRect(0, 0, this.w, this.h); this.plus = null;
     let x, y, t; const cr = app.cross;
     if (m && m.x < this.W && m.y < this.h - AXIS_H) { const i = Math.round(this.ix(m.x)); x = this.xi(i); y = this.snapY ?? m.y; t = this.series.time(i); }
-    else if (!m && cr && cr.src !== this && app.settings.syncCross !== false) { x = this.X(cr.t); t = this.series.time(this.series.idx(cr.t)); y = cr.p != null ? this.Y(cr.p) : null; if (y != null && (y < 0 || y > this.bottom)) y = null; }
+    else if (!m && cr && cr.src !== this && app.settings.syncCross !== false) { x = this.X(cr.t); t = this.series.time(this.series.idx(cr.t)); y = cr.p != null && cr.src.market === this.market ? this.Y(cr.p) : null; if (y != null && (y < 0 || y > this.bottom)) y = null; }
     else return;
     if (m && app.tool === 'cut') { const x2 = this.xi(Math.min(this.series.n - 1, Math.round(this.ix(m.x)))) + this.barW / 2; o.fillStyle = rgba(st.bg.length === 7 ? st.bg : '#cccccc', 0.62); o.fillRect(x2, 0, Math.max(0, this.W - x2), this.bottom); o.fillStyle = '#1f5eff'; o.fillRect(x2 - 1, 0, 2, this.bottom); }
     o.strokeStyle = rgba(st.text, 0.6); o.lineWidth = 1; o.setLineDash([4, 4]); o.beginPath(); if (x >= 0 && x <= this.W) { o.moveTo(Math.round(x) + 0.5, 0); o.lineTo(Math.round(x) + 0.5, this.h - AXIS_H); } if (y != null) { o.moveTo(0, Math.round(y) + 0.5); o.lineTo(this.W, Math.round(y) + 0.5); } o.stroke(); o.setLineDash([]);
-    if (x >= 0 && x <= this.W) { const d = labelDate(t, this.series.tf, app.zone), tx = `${DAYS[d.getUTCDay()]} ${fmtDate(d)}` + (isDaily(this.series.tf) ? '' : `  ${fmtTime(d)}`); o.font = `600 12px ${FONT}`; const w = o.measureText(tx).width + 20, lx = Math.max(0, Math.min(this.W - w, x - w / 2)); o.fillStyle = '#0a0a0f'; o.fillRect(lx, this.h - AXIS_H + 1, w, AXIS_H - 3); o.fillStyle = '#fff'; o.textAlign = 'center'; o.textBaseline = 'middle'; o.fillText(tx, lx + w / 2, this.h - AXIS_H / 2); }
+    if (x >= 0 && x <= this.W) { const d = labelDate(t, this.series.tf, app.zone), tx = `${DAYS[d.getUTCDay()]} ${fmtDate(d)}` + (isDaily(this.series.tf) ? '' : `  ${this.series.tf.sec < 60 ? fmtSec(d) : fmtTime(d)}`); o.font = `600 12px ${FONT}`; const w = o.measureText(tx).width + 20, lx = Math.max(0, Math.min(this.W - w, x - w / 2)); o.fillStyle = '#0a0a0f'; o.fillRect(lx, this.h - AXIS_H + 1, w, AXIS_H - 3); o.fillStyle = '#fff'; o.textAlign = 'center'; o.textBaseline = 'middle'; o.fillText(tx, lx + w / 2, this.h - AXIS_H / 2); }
     const hb = m && this.hs?.bar; if (hb) this.barTip(o, hb, m);
     if (y != null) {
       const sub = this.subs.find(s => y >= s.top), price = this.P(y);
-      if (!sub) { o.fillStyle = '#0a0a0f'; o.fillRect(this.W + 1, y - 10, AXIS_W - 1, 20); o.fillStyle = '#fff'; o.font = `600 12px ${FONT}`; o.textAlign = 'left'; o.textBaseline = 'middle'; o.fillText(this.fmt(price), this.W + 8, y + 0.5);
+      if (!sub) { o.fillStyle = '#0a0a0f'; o.fillRect(this.W + 1, y - 10, this.axW - 1, 20); o.fillStyle = '#fff'; o.font = `600 12px ${FONT}`; o.textAlign = 'left'; o.textBaseline = 'middle'; o.fillText(this.fmt(price), this.W + 8, y + 0.5);
         if (m) { this.plus = { x: this.W - 21, y: y - 9, p: price }; o.fillStyle = '#1f5eff'; o.beginPath(); o.roundRect(this.W - 21, y - 9, 18, 18, 3); o.fill(); o.strokeStyle = '#fff'; o.lineWidth = 1.5; o.beginPath(); o.moveTo(this.W - 16, y); o.lineTo(this.W - 8, y); o.moveTo(this.W - 12, y - 4); o.lineTo(this.W - 12, y + 4); o.stroke(); } }
     }
   }
@@ -298,8 +318,8 @@ export class Chart {
 
   // ---- legend
   buildLegend() {
-    const L = this.legend; L.replaceChildren(); const { app, cfg } = this, meta = app.market.meta; this.lgKey = '';
-    const row = el('div', 'lg-main', L), s = el('b', '', row); s.textContent = meta.symbol; const d = el('button', 'lg-tf', row); d.textContent = cfg.tf; d.dataset.tip = 'Change the timeframe of this chart'; d.onclick = () => { app.activate(this); app.tfMenu(d); }; const o = el('span', 'lg-ohlc', row); this.lv = {};
+    const L = this.legend; L.replaceChildren(); const { app, cfg } = this, meta = this.market.meta; this.lgKey = '';
+    const row = el('div', 'lg-main', L), s = el(app.live ? 'button' : 'b', app.live ? 'lg-tf lg-sym' : '', row); s.textContent = meta.symbol; if (app.live) { s.dataset.tip = 'Change the market of this chart'; s.onclick = () => { app.activate(this); app.live.symMenu(); }; } const d = el('button', 'lg-tf', row); d.textContent = cfg.tf; d.dataset.tip = 'Change the timeframe of this chart'; d.onclick = () => { app.activate(this); app.tfMenu(d); }; const o = el('span', 'lg-ohlc', row); this.lv = {};
     for (const k of 'OHLC') { o.append(k); this.lv[k] = el('i', '', o); } this.lv.ch = el('em', '', o);
     // Small charts start with the names folded away.
     const off = cfg.lgOff ?? (this.h < 340 || this.w < 560), list = el('div', 'lg-list' + (off ? ' shut' : ''), L); this.lgAuto = cfg.lgOff == null; this.lgShut = off; this.subRows = new Map();
@@ -313,25 +333,25 @@ export class Chart {
   }
   updateLegend() {
     for (const s of this.subs || []) { const q = this.subRows.get(s.ind); if (q) q.style.transform = `translateY(${s.top - 4}px)`; }
-    const S = this.series; let i = S.n - 1; const m = this.mouse, cr = this.app.cross;
+    const S = this.series; if (!S.n) return; let i = S.n - 1; const m = this.mouse, cr = this.app.cross;
     if (m && m.x < this.W) i = Math.max(0, Math.min(S.n - 1, Math.round(this.ix(m.x)))); else if (cr && cr.src !== this) i = Math.max(0, Math.min(S.n - 1, S.idx(cr.t)));
     const key = i + ':' + S.c[i] + ':' + S.h[i] + ':' + S.l[i]; if (key === this.lgKey) return; this.lgKey = key;
     const tk = this.tick, ch = i ? S.c[i] - S.c[i - 1] : 0, pc = i ? ch / S.c[i - 1] * 100 : 0, v = this.lv, sg = ch >= 0 ? '+' : '';
     v.O.textContent = this.fmt(S.o[i] * tk); v.H.textContent = this.fmt(S.h[i] * tk); v.L.textContent = this.fmt(S.l[i] * tk); v.C.textContent = this.fmt(S.c[i] * tk);
-    v.ch.textContent = `${sg}${(ch * tk / this.pip).toFixed(1)} pips (${sg}${pc.toFixed(2)}%)`; v.ch.className = ch >= 0 ? 'up' : 'dn';
+    v.ch.textContent = `${sg}${(ch * tk / this.pip).toFixed(1)} ${this.word} (${sg}${pc.toFixed(2)}%)`; v.ch.className = ch >= 0 ? 'up' : 'dn';
   }
 
   // ---- input
   point(x, y, free) {
     const i = Math.round(this.ix(x)), S = this.series; let p = this.P(y); this.snapY = null;
     if (!free && this.app.settings.magnet !== this.ctrl && i >= 0 && i < S.n) { let best = 24, bp = null; for (const v of [S.o[i], S.h[i], S.l[i], S.c[i]]) { const d = Math.abs(this.Y(v * this.tick) - y); if (d < best) { best = d; bp = v * this.tick; } } if (bp != null) { p = bp; this.snapY = this.Y(bp); } }
-    return { t: S.time(i), p: +p.toFixed(this.app.market.meta.digits) };
+    return { t: S.time(i), p: +p.toFixed(this.market.meta.digits) };
   }
   zoneAt(x, y) { const z = this.zones; return z.find(q => q.btn && x >= q.x0 && x <= q.x1 && Math.abs(y - q.y) <= 10) || z.find(q => !q.btn && !q.thin && x >= q.x0 && x <= q.x1 && Math.abs(y - q.y) <= 10) || z.find(q => q.thin && Math.abs(y - q.y) <= 3); }
   spotAt(p) { return p.x < this.W ? this.hotspots.find(q => p.x >= q.x0 && p.x <= q.x1 && p.y >= q.y0 && p.y <= q.y1) : null; }
   // Shift keeps a line flat, upright or at 45 degrees on screen.
   straight(p) { const q = this.pending.pts[this.pending.stage - 1], x = this.X(q.t), y = this.Y(q.p), dx = p.x - x, dy = p.y - y, k = Math.PI / 4, a = Math.round(Math.atan2(dy, dx) / k) * k, r = Math.abs(Math.cos(a)) > 0.9 ? Math.abs(dx) : Math.abs(Math.sin(a)) > 0.9 ? Math.abs(dy) : (Math.abs(dx) + Math.abs(dy)) / 2, u = Math.abs(Math.sin(a)) < 0.1 ? 0 : Math.sign(Math.sin(a)), v = Math.abs(Math.cos(a)) < 0.1 ? 0 : Math.sign(Math.cos(a)); const z = this.point(x + v * r, y + u * r, true); if (!u) z.p = q.p; if (!v) z.t = q.t; return z; }
-  drawingAt(x, y) { const D = this.app.drawings; if (D.hidden || y > this.bottom) return null; this.edge = 2; if (D.sel && !D.sel.hidden && hitHandle(D.sel, x, y, this) >= 0) return D.sel;
+  drawingAt(x, y) { const D = this.draws; if (D.hidden || y > this.bottom || !this.series.n) return null; this.edge = 2; if (D.sel && !D.sel.hidden && hitHandle(D.sel, x, y, this) >= 0) return D.sel;
     // Lines and borders win over the inside of a box, so things drawn on top of a zone stay reachable.
     let inside = null; for (let i = D.list.length - 1; i >= 0; i--) { const d = D.list[i]; if (d.hidden) continue; const h = hit(d, x, y, this); if (h === 2) return d; if (h === 1 && !inside) inside = d; } if (inside) this.edge = 1; return inside; }
   bind() {
@@ -339,7 +359,7 @@ export class Chart {
     e.addEventListener('pointerdown', ev => {
       this.app.activate(this); this.app.endText(); this.touch = ev.pointerType === 'touch'; const p = pos(ev); if (ev.button !== 0) return;
       this.ptrs.set(ev.pointerId, p); this.kin = null; this.zoomA = null; this.slideTo = null; try { e.setPointerCapture(ev.pointerId); } catch { /* synthetic events have no capture */ }
-      if (this.ptrs.size === 2) { if (this.drag && (this.drag.k === 'handle' || this.drag.k === 'body')) this.app.drawings.revert(); this.linePreview = null; const q = pair(); this.drag = { k: 'pinch', d: q.d, w: this.barW, i: this.ix(q.x) }; return; }
+      if (this.ptrs.size === 2) { if (this.drag && (this.drag.k === 'handle' || this.drag.k === 'body')) this.draws.revert(); this.linePreview = null; const q = pair(); this.drag = { k: 'pinch', d: q.d, w: this.barW, i: this.ix(q.x) }; return; }
       this.ctrl = ev.ctrlKey; this.down(p, ev);
     });
     e.addEventListener('pointermove', ev => {
@@ -349,7 +369,7 @@ export class Chart {
     });
     const end = ev => { this.ptrs.delete(ev.pointerId); };
     e.addEventListener('pointerup', ev => { end(ev); if (ev.button !== 0) return; if (this.drag?.k === 'pinch') { if (!this.ptrs.size) this.drag = null; return; } this.up(pos(ev), ev); });
-    e.addEventListener('pointercancel', ev => { end(ev); if (this.drag?.k === 'handle' || this.drag?.k === 'body') this.app.drawings.revert(); this.drag = null; this.linePreview = null; this.draw(); });
+    e.addEventListener('pointercancel', ev => { end(ev); if (this.drag?.k === 'handle' || this.drag?.k === 'body') this.draws.revert(); this.drag = null; this.linePreview = null; this.draw(); });
     e.addEventListener('pointerleave', () => { if (this.drag) return; this.mouse = null; this.hoverD = null; this.app.setCross(null); this.draw(); });
     e.addEventListener('dblclick', ev => { if (this.drew[0] || this.drew[1]) return; const p = pos(ev); if (p.x > this.W) { this.auto = true; this.draw(); } else if (p.y > this.h - AXIS_H) { this.barW = 8; this.scrollToLast(); } else { const d = this.drawingAt(p.x, p.y); if (d) this.app.openDrawing(d, this); } });
     e.addEventListener('contextmenu', ev => { ev.preventDefault(); this.drag = null; if (this.pending || this.app.tool !== 'cursor') { this.cancel(); return; } const p = pos(ev); if (p.x > this.W || p.y > this.h - AXIS_H) return this.app.axisMenu(ev, this, p.x > this.W, this.P(p.y)); const d = this.drawingAt(p.x, p.y); if (d) this.app.select(d); if (p.x < this.W && p.y < this.bottom) this.app.chartMenu(ev, this, { t: this.series.time(this.ix(p.x)), p: +this.P(p.y).toFixed(5) }, d); });
@@ -366,12 +386,12 @@ export class Chart {
   // Eased zoom for buttons and keys.
   zoomBy(f) { const last = this.xi(this.series.n - 1), x = last > this.W || last < 0 ? this.W / 2 : last; this.kin = null; this.zoomA = { to: clampW((this.zoomA ? this.zoomA.to : this.barW) * f), x, i: this.ix(x) }; this.draw(); }
   glide(px) { this.kin = Math.max(-6, Math.min(6, px / 260)); this.draw(); }
-  scaleY(f) { this.auto = false; const m = (this.hi + this.lo) / 2, h = Math.max(0.00005, Math.min(3, (this.hi - this.lo) / 2 * f)); this.hi = m + h; this.lo = m - h; this.draw(); }
+  scaleY(f) { this.auto = false; const m = (this.hi + this.lo) / 2, h = Math.max(5 * this.tick, Math.min(Math.max(3, m * 0.9), (this.hi - this.lo) / 2 * f)); this.hi = m + h; this.lo = m - h; this.draw(); }
   // Escape or right-click: finish an open path, otherwise drop the tool.
   cancel() { const q = this.pending; if (q && TOOLS[q.type].n === -1 && q.stage >= 2) return this.finishPath(); this.pending = null; this.temp = null; this.drag = null; this.linePreview = null; this.app.setTool('cursor'); this.draw(); }
 
   down(p, ev) {
-    const { app } = this, D = app.drawings; this.mouse = p; this.start = p; this.t0 = performance.now(); this.drew = [this.drew[1], app.tool !== 'cursor']; if (this.temp) { this.temp = null; this.draw(); }
+    if (!this.series.n) return; const { app } = this, D = this.draws; this.mouse = p; this.start = p; this.t0 = performance.now(); this.drew = [this.drew[1], app.tool !== 'cursor']; if (this.temp) { this.temp = null; this.draw(); }
     const sep = this.subs.find(s => Math.abs(p.y - s.top) < 5);
     if (sep) { this.drag = { k: 'sep', s: sep.ind, h: sep.bottom }; return; }
     if (p.x > this.W) { this.drag = { k: 'py', y: p.y }; return; }
@@ -419,7 +439,7 @@ export class Chart {
     this.draw();
   }
   move(p, ev) {
-    const { app } = this, d = this.drag; this.mouse = p; this.snapY = null;
+    if (!this.series.n) return; const { app } = this, d = this.drag; this.mouse = p; this.snapY = null;
     if (!d) {
       if (this.pending) { this.pending.pts[this.pending.stage] = ev.shiftKey ? this.straight(p) : this.point(p.x, p.y); this.draw(); }
       else if (app.tool !== 'cursor') this.point(p.x, p.y);
@@ -455,7 +475,7 @@ export class Chart {
     else if (d.k === 'brush') { const q = this.pending; this.pending = null; if (q.pts.length > 2) app.addDrawing(q, true); this.draw(); }
     else if (d.k === 'btn') { const z = this.zoneAt(p.x, p.y); if (z && z.btn && z.btn.act === d.z.btn.act && z.btn.id === d.z.btn.id) app.lineAction(z.btn); }
     else if (d.k === 'line') { const l = this.linePreview; this.linePreview = null; if (l && moved) app.modifyOrder(l.id, { [l.k]: l.price }); this.draw(); }
-    else if (d.k === 'handle' || d.k === 'body') { app.drawings.commit(); this.draw(); }
+    else if (d.k === 'handle' || d.k === 'body') { this.draws.commit(); this.draw(); }
     else if (d.k === 'sep') app.touch();
     else if (d.k === 'pan') {
       if (!moved) { if (d.click) app.select(d.click); }
@@ -465,5 +485,5 @@ export class Chart {
     this.ov.style.cursor = this.cur = 'crosshair'; if (this.touch) { this.mouse = null; app.setCross(null); this.draw(); }
   }
   // Image of the chart with its title, for screenshots.
-  image() { const c = document.createElement('canvas'); c.width = this.cv.width; c.height = this.cv.height; const g = c.getContext('2d'); g.drawImage(this.cv, 0, 0); g.scale(this.dpr, this.dpr); g.font = `600 14px ${FONT}`; g.fillStyle = this.ink; g.fillText(`${this.app.market.meta.symbol} · ${this.cfg.tf} · ${this.app.clockText()}`, 14, 24); return c; }
+  image() { const c = document.createElement('canvas'); c.width = this.cv.width; c.height = this.cv.height; const g = c.getContext('2d'); g.drawImage(this.cv, 0, 0); g.scale(this.dpr, this.dpr); g.font = `600 14px ${FONT}`; g.fillStyle = this.ink; g.fillText(`${this.market.meta.symbol} · ${this.cfg.tf} · ${this.app.clockText()}`, 14, 24); return c; }
 }

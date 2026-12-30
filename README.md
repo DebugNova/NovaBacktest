@@ -1,11 +1,20 @@
 # Backtest Replay
 
-Replay EURUSD candle by candle, trade it, and see your statistics. It runs entirely on this computer.
+Replay 38 markets candle by candle, trade them, and see your statistics. It runs entirely on this computer.
 
 ## Start
 
 Double-click `start.bat`. It opens http://localhost:5178. Keep the black window open while you use the app.
 It needs Node.js 20 or newer and has nothing else to install.
+
+## Live charts
+
+Press **Live** at the top for moving candles: forex, indices, metals and crypto, from 1 second to monthly. Click the market name or start typing to search.
+
+- MetaTrader 5 must be installed and logged in. If it is closed, the app starts it. Python 3.12 or newer is needed once, the rest is set up by itself.
+- Bitcoin and Ethereum come from Binance when the account does not offer it.
+- The page only reads prices and open trades. It cannot place orders.
+- If a market is not found, add your broker's name for it in `config.json` under `live`, `names`.
 
 ## Data
 
@@ -14,7 +23,7 @@ It needs Node.js 20 or newer and has nothing else to install.
 - Christmas Day sessions are left out because the market is closed and the few stray quotes look like ghost candles. Settings, Chart turns this off.
 - Older hourly (2003+) and daily (1973+) data is shown as background on the 1h, daily, weekly and monthly charts.
 - 4h, daily and weekly candles follow the forex day, 17:00 to 17:00 New York time.
-- To add another market, add it to `symbols` in `config.json` with its digits, pip size and contract size. The interface currently opens the first one, and profit is calculated for pairs quoted in US dollars.
+- Every session is in one market. A market is prepared the first time it is opened, which takes a few seconds and about 65 MB. `docs/DATA.md` says how to add one.
 
 ## How fills work
 

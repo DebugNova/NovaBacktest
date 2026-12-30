@@ -2,9 +2,10 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { exec } from 'node:child_process';
-import { buildSymbol, readConfig } from './scripts/build-data.js';
+import { exec, execFile } from 'node:child_process';
+import { buildSymbol, cacheDir, dollarRates, listSymbols, readConfig } from './scripts/build-data.js';
 import { flowApi } from './flow/index.js';
+import { liveApi } from './live/index.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUB = path.join(ROOT, 'public');
@@ -14,8 +15,15 @@ const cfg = readConfig();
 const PORT = +process.env.PORT || cfg.port || 5178;
 fs.mkdirSync(SESS, { recursive: true });
 
-const meta = {};
-for (const s of Object.keys(cfg.symbols)) meta[s] = buildSymbol(s);
+// EURUSD is ready at the start. The other markets are prepared the first time they are opened, in their own process so live prices keep running.
+const meta = {}, preparing = {}; let known = null;
+try { meta.EURUSD = buildSymbol('EURUSD'); } catch (e) { console.error(e.message); }
+const symbols = () => known ??= listSymbols();
+async function symbol(id) {
+  if (meta[id]) return meta[id]; if (!symbols().some(s => s.symbol === id)) return null;
+  preparing[id] ??= new Promise((ok, bad) => execFile(process.execPath, [path.join(ROOT, 'scripts', 'build-data.js'), id], { windowsHide: true, maxBuffer: 1e7 }, (e, out, err) => e ? bad(new Error((err || e.message).trim().split('\n').at(-1))) : ok())).finally(() => { delete preparing[id]; });
+  await preparing[id]; return meta[id] ??= buildSymbol(id);
+}
 
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.json': 'application/json' };
 const json = (res, code, body) => { res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(body)); };
@@ -40,6 +48,7 @@ const readBody = req => new Promise((ok, bad) => {
 });
 
 const flow = flowApi({ user: USER, saveAtomic, loadJson, readBody });
+const live = liveApi({ user: USER, saveAtomic, loadJson, readBody });
 
 const server = http.createServer(async (req, res) => {
   try {
@@ -50,15 +59,18 @@ const server = http.createServer(async (req, res) => {
     const p = decodeURIComponent(url.pathname);
 
     if (p.startsWith('/api/flow/')) return await flow(req, res, url, p);
-    if (p === '/api/symbols') return json(res, 200, Object.values(meta).map(({ stamp, ...m }) => m));
+    if (p === '/api/symbols') return json(res, 200, symbols().map(s => { const { stamp, ...m } = meta[s.symbol] || {}; return { ...s, ...m }; }));
+    if (p.startsWith('/api/symbols/')) { const m = await symbol(p.slice(13)); if (!m) return json(res, 404, { error: 'No price files for this market' }); const { stamp, ...x } = m; return json(res, 200, x); }
+    if (p.startsWith('/api/rates/')) { const c = p.slice(11); return /^[A-Z]{3}$/.test(c) ? json(res, 200, dollarRates(c)) : json(res, 400, { error: 'Bad currency' }); }
     if (p.startsWith('/api/data/')) {
       const m = meta[p.slice(10)];
       if (!m) return json(res, 404, { error: 'Unknown symbol' });
       const tag = `"${m.version}"`;
       if (req.headers['if-none-match'] === tag) { res.writeHead(304, { etag: tag }); return res.end(); }
       res.writeHead(200, { 'content-type': 'application/octet-stream', 'content-length': m.bytes, etag: tag, 'cache-control': 'no-cache' });
-      return fs.createReadStream(path.join(ROOT, 'cache', m.symbol + '.bin')).pipe(res);
+      return fs.createReadStream(path.join(cacheDir(m.symbol), m.symbol + '.bin')).pipe(res);
     }
+    if (p === '/api/live' || p.startsWith('/api/live/')) return await live(req, res, url, p);
     if (p === '/api/settings') {
       const f = path.join(USER, 'settings.json');
       if (req.method === 'PUT') { const b = await readBody(req); JSON.parse(b); saveAtomic(f, b); return json(res, 200, { ok: true }); }
@@ -95,4 +107,4 @@ server.on('error', e => {
   else throw e;
 });
 server.listen(PORT, '127.0.0.1', () => { flow.start(); console.log(`Backtest app running at ${link}  (close this window to stop it)`); open(); });
-for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => { flow.stop(); process.exit(0); });
+for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => { flow.stop(); live.stop(); process.exit(0); });

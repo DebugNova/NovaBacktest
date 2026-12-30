@@ -1,6 +1,6 @@
 {
   "name": "backtest-replay",
-  "version": "1.4.0",
+  "version": "1.6.0",
   "private": true,
   "type": "module",
   "description": "Local chart-replay backtesting app",

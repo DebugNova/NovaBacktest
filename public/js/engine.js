@@ -13,6 +13,8 @@ export class Engine {
     this.bid = 0; this.time = 0; this.events = [];
     if (state) Object.assign(this, clone(state));
   }
+  // Dollars that a move of 1.0 is worth for one lot. cfg.rate turns the currency of the prices into dollars.
+  worth(price) { return this.cfg.contract * (this.cfg.rate ? this.cfg.rate(this.time, price) : 1); }
   get ask() { return this.px(this.bid + this.cfg.spread); }
   px(p) { return +(+p).toFixed(this.cfg.digits); }
   toJSON() { const { balance, positions, orders, closed, seq } = this; return { balance, positions, orders, closed, seq }; }
@@ -23,17 +25,17 @@ export class Engine {
   }
   init(time, bid) { this.time = time; this.bid = bid; if (!this.snaps.length) this.snap(); }
 
-  pnlAt(pos, price, lots = pos.lots) { return (price - pos.entry) * (pos.side === 'buy' ? 1 : -1) * lots * this.cfg.contract; }
+  pnlAt(pos, price, lots = pos.lots) { return (price - pos.entry) * (pos.side === 'buy' ? 1 : -1) * lots * this.worth(price); }
   exitPrice(pos) { return pos.side === 'buy' ? this.bid : this.ask; }
   floating(pos) { return this.pnlAt(pos, this.exitPrice(pos)); }
   get openPnl() { return this.positions.reduce((s, p) => s + this.floating(p), 0); }
   get equity() { return this.balance + this.openPnl; }
-  margin(lots, price) { return lots * this.cfg.contract * price / this.cfg.leverage; }
+  margin(lots, price) { return lots * this.worth(price) * price / this.cfg.leverage; }
   get usedMargin() { return this.positions.reduce((s, p) => s + this.margin(p.lots, p.entry), 0); }
 
   // Lots that lose riskUsd if price travels from entry to sl, commission included. Rounded down to 0.01.
   lotsForRisk(riskUsd, entry, sl) {
-    const perLot = Math.abs(entry - sl) * this.cfg.contract + this.cfg.commission;
+    const perLot = Math.abs(entry - sl) * this.worth(sl) + this.cfg.commission;
     return perLot > 0 ? Math.floor(riskUsd / perLot * 100 + 1e-6) / 100 : 0;
   }
   checkLevels(side, entry, sl, tp) {
@@ -68,7 +70,7 @@ export class Engine {
       id: o.id, side: o.side, type: o.type, lots: o.lots, size: o.lots, entry: this.px(entry), openT: t, sl: o.sl, tp: o.tp, sl0: o.sl, tp0: o.tp, tag: o.tag || '',
       hi: entry, lo: entry, realized: 0, fees: r2(o.lots * this.cfg.commission), exits: [],
     };
-    p.risk = p.sl0 != null ? r2(Math.abs(p.entry - p.sl0) * p.lots * this.cfg.contract + p.fees) : null;
+    p.risk = p.sl0 != null ? r2(Math.abs(p.entry - p.sl0) * p.lots * this.worth(p.sl0) + p.fees) : null;
     this.balance = r2(this.balance - p.fees);
     this.positions.push(p); this.events.push({ kind: 'open', pos: p });
     return p;
@@ -81,7 +83,7 @@ export class Engine {
     this.balance = r2(this.balance + pnl);
     if (p.lots < 0.005) {
       this.positions.splice(this.positions.indexOf(p), 1);
-      const net = r2(p.realized - p.fees), d = p.side === 'buy' ? 1 : -1, c = this.cfg.contract;
+      const net = r2(p.realized - p.fees), d = p.side === 'buy' ? 1 : -1, c = this.worth(price);
       const tr = {
         id: p.id, side: p.side, type: p.type, lots: p.size, entry: p.entry, exit: this.px(p.exits.reduce((s, e) => s + e.price * e.lots, 0) / p.size), openT: p.openT, closeT: t, sl: p.sl0, tp: p.tp0, slEnd: p.sl, tpEnd: p.tp,
         pnl: net, fees: p.fees, risk: p.risk, r: p.risk ? +(net / p.risk).toFixed(2) : null, reason: p.exits.length > 1 ? 'Partials, ' + reason : reason, exits: p.exits, tag: p.tag, note: p.note || '', rating: p.rating || 0,
@@ -103,7 +105,7 @@ export class Engine {
       if ('sl' in ch && n.sl != null && (live - n.sl) * d <= 0) return { error: 'Stop loss is already past the current price' };
       if ('tp' in ch && n.tp != null && (n.tp - live) * d <= 0) return { error: 'Take profit is already past the current price' };
       p.sl = n.sl; p.tp = n.tp;
-      if (p.sl0 == null && n.sl != null && (p.entry - n.sl) * d > 0) { p.sl0 = n.sl; p.risk = r2(Math.abs(p.entry - n.sl) * p.size * this.cfg.contract + p.fees); }
+      if (p.sl0 == null && n.sl != null && (p.entry - n.sl) * d > 0) { p.sl0 = n.sl; p.risk = r2(Math.abs(p.entry - n.sl) * p.size * this.worth(n.sl) + p.fees); }
     } else {
       if (ch.price != null && ch.sl === undefined && ch.tp === undefined) { const s = n.price - o.price; if (n.sl != null) n.sl = this.px(n.sl + s); if (n.tp != null) n.tp = this.px(n.tp + s); }
       const bad = this.checkLevels(o.side, n.price, n.sl, n.tp);

@@ -25,6 +25,7 @@ const I = {
   measure: 'M3 16L16 3l5 5L8 21zM7 12l2 2M10 9l2 2M13 6l2 2', zoom: 'M4 10.500a6.500 6.500 0 1013 0 6.500 6.500 0 10-13 0M15.500 15.500L21 21M10.500 8v5M8 10.500h5', magnet: 'M5 4v8a7 7 0 0014 0V4h-4v8a3 3 0 01-6 0V4zM5 8h4M15 8h4', lock: 'M6 11h12v9H6zM8.500 11V7.500a3.500 3.500 0 017 0V11', unlock: 'M6 11h12v9H6zM8.500 11V7.500a3.500 3.500 0 016.800-1', eye: 'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12M9 12a3 3 0 106 0 3 3 0 10-6 0', eyeoff: 'M3 3l18 18M6 7c-2.500 1.800-4 5-4 5s4 7 10 7c2 0 3.700-.7 5-1.600M10 5.200c.6-.1 1.300-.2 2-.2 6 0 10 7 10 7s-.8 1.500-2.300 3.200',
   trash: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5', star: 'M12 3.500l2.600 5.400 5.900.8-4.300 4.100 1 5.900L12 16.900l-5.200 2.800 1-5.900L3.500 9.700l5.900-.8z', undo: 'M8 5L4 9l4 4M4 9h10a6 6 0 010 12h-3', redo: 'M16 5l4 4-4 4M20 9H10a6 6 0 000 12h3', candles: 'M8 3v4M8 15v6M16 2v5M16 13v6M5.500 7h5v8h-5zM13.500 7h5v6h-5z', indicators: 'M3 17l5-7 4 4 8-10M3 21h18', chart: 'M4 20V10M10 20V4M16 20v-7M21 20H3',
   layout: 'M3 4h18v16H3zM12 4v16', settings: 'M9 12a3 3 0 106 0 3 3 0 10-6 0M12 2.500l1.300 2.900 3.100-.7 1 3 3 1-.7 3.100 2.300 2.200-2.300 2 .7 3.200-3 1-1 3-3.100-.7L12 21.500l-1.300-2.900-3.100.7-1-3-3-1 .7-3.100L2 12l2.300-2.200-.7-3.100 3-1 1-3 3.100.7z', camera: 'M3 7h4l2-3h6l2 3h4v13H3zM8.500 13a3.500 3.500 0 107 0 3.500 3.500 0 10-7 0', keyboard: 'M2 6h20v12H2zM6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10', full: 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5', moon: 'M20 14A8.500 8.500 0 0110 4a8.500 8.500 0 1010 10z', order: 'M12 7v10M7 12h10M3 12a9 9 0 1018 0 9 9 0 10-18 0', layers: 'M12 3l9 5-9 5-9-5zM3 12.500l9 5 9-5M3 17l9 5 9-5', journal: 'M5 3h14v18H5zM9 3v18M12 8h4M12 12h4',
+  bell: 'M6 16V11a6 6 0 0112 0v5l2 2H4zM10 20.500h4',
   calendar: 'M4 6h16v14H4zM4 10h16M8 3v4M16 3v4', dice: 'M4 4h16v16H4z*M8.5 8.5h.01M15.5 8.5h.01M12 12h.01M8.5 15.5h.01M15.5 15.5h.01', down: 'M6 9l6 6 6-6', close: 'M6 6l12 12M18 6L6 18', plus: 'M12 5v14M5 12h14', edit: 'M4 20h4L20 8l-4-4L4 16z', copy: 'M8 8h12v12H8zM16 8V4H4v12h4', list: 'M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01', export: 'M12 4v11M7 10l5 5 5-5M4 20h16', grip: '*M9 5h.01M15 5h.01M9 12h.01M15 12h.01M9 19h.01M15 19h.01',
 };
 export const icon = (n, s = 20) => { const p = I[n] || I.rect, f = p[0] === '!'; return h('span', { class: 'ic', 'aria-hidden': 'true', html: `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="${f ? 'currentColor' : 'none'}" stroke="${f ? 'none' : 'currentColor'}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${(f ? p.slice(1) : p).split('*').map((d, i) => d ? `<path d="${d}"${i ? ' stroke-width="2.8"' : ''}/>` : '').join('')}</svg>` }); };
@@ -33,7 +34,7 @@ export const ibtn = (n, title, onclick, cls = '', size) => h('button', { class: 
 const layer = () => document.getElementById('layer');
 export function toast(msg, kind = '') { const t = h('div', { class: 'toast ' + kind }, msg), box = document.getElementById('toasts'); box.append(t); while (box.children.length > 3) box.firstChild.remove(); setTimeout(() => { if (t.isConnected) leave(t, [{ opacity: 1, transform: 'none', height: t.offsetHeight + 'px', marginTop: 0 }, { opacity: 0, transform: 'translateX(14px)', height: t.offsetHeight + 'px', marginTop: 0, offset: 0.6 }, { opacity: 0, height: 0, padding: 0, marginTop: '-7px' }], 260, () => t.remove()); }, 3400); }
 
-export function modal(title, body, { width = 460, actions = [], onclose } = {}) {
+export function modal(title, body, { width = 460, actions = [], onclose, onkey } = {}) {
   const last = document.activeElement;
   let gone = false;
   const close = () => {
@@ -45,6 +46,7 @@ export function modal(title, body, { width = 460, actions = [], onclose } = {}) 
   const key = e => {
     if (gone || [...layer().children].filter(x => !x.inert).at(-1) !== wrap) return;
     e.stopPropagation(); // chart shortcuts must not fire behind a dialog
+    if (onkey?.(e)) { e.preventDefault(); return; }
     if (e.key === 'Escape') { e.preventDefault(); close(); }
     else if (e.key === 'Enter' && actions.length && !/TEXTAREA|BUTTON|SELECT/.test(e.target.tagName)) { e.preventDefault(); box.querySelector('footer .primary, footer .danger')?.click(); }
     else if (e.key === 'Tab') { const f = [...box.querySelectorAll('button,input,select,textarea')].filter(x => !x.disabled && x.offsetParent); if (!f.length) return; const i = f.indexOf(document.activeElement); if (e.shiftKey ? i <= 0 : i === f.length - 1) { e.preventDefault(); f[e.shiftKey ? f.length - 1 : 0].focus(); } }

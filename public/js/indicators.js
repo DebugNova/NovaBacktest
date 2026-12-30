@@ -1,5 +1,5 @@
 // Indicators are calculated only for the visible window plus a warm-up, and only ever from bars at or before the replay time.
-import { bucket, dayStart, tradingDay, hm, isDaily, parseTf, mod } from './time.js';
+import { bucket, dayStart, nyDay, restDay, hm, isDaily, mod } from './time.js';
 import { upper } from './data.js';
 import { rgba, DASH } from './drawings.js';
 import { HTF_PARAMS, drawHtf } from './htf.js';
@@ -41,14 +41,14 @@ export function atr(S, tk, len, a, b) { const out = new Float64Array(b - a + 1).
 
 // Values for a sub-pane, with the range they need.
 export function subData(ind, S, tk, a, b) {
-  const p = ind.p, f = val(S, 'close', tk);
+  const p = ind.p, f = val(S, 'close', tk), dg = Math.round(-Math.log10(tk));
   if (ind.type === 'rsi') return { lines: [[rsi(f, p.len, a, b), p.color]], min: 0, max: 100, refs: [p.hi, p.lo], fmt: x => x.toFixed(1) };
-  if (ind.type === 'atr') return { lines: [[atr(S, tk, p.len, a, b), p.color]], fmt: x => x.toFixed(5) };
+  if (ind.type === 'atr') return { lines: [[atr(S, tk, p.len, a, b), p.color]], fmt: x => x.toFixed(dg) };
   const s0 = Math.max(0, a - p.sig * 10), A = ema(f, p.fast, s0, b), B = ema(f, p.slow, s0, b), M = A.map((x, i) => x - B[i]);
   const st = Math.max(0, p.slow - 1 - s0), sg = ema(i => M[i], p.sig, 0, M.length - 1); // seed after both averages exist
   if (st > 0) { let e = NaN; const k = 2 / (p.sig + 1); for (let i = 0; i < M.length; i++) { if (i < st) sg[i] = NaN; else { e = i === st ? M[i] : e + k * (M[i] - e); sg[i] = i >= st + p.sig - 1 ? e : NaN; } } }
   const o = a - s0, m = M.subarray(o), g = sg.subarray(o);
-  return { hist: m.map((x, i) => x - g[i]), lines: [[m, p.color], [g, p.color2]], zero: true, fmt: x => x.toFixed(5) };
+  return { hist: m.map((x, i) => x - g[i]), lines: [[m, p.color], [g, p.color2]], zero: true, fmt: x => x.toFixed(dg) };
 }
 
 function poly(ctx, c, arr, a, col, w = 1, dash = 0) {
@@ -140,7 +140,7 @@ export function drawMain(ctx, c, ind, a, b) {
     }
     case 'vwap': {
       if (isDaily(S.tf)) return;
-      const D = parseTf('D'), out = new Float64Array(b - a + 1).fill(NaN), q = [0, 0]; let end = 0, pv = 0, v = 0;
+      const D = c.market.tf('D'), out = new Float64Array(b - a + 1).fill(NaN), q = [0, 0]; let end = 0, pv = 0, v = 0;
       for (let i = from(S, bucket(S.t[a], D)[0]); i <= b; i++) { if (S.t[i] >= end) { end = bucket(S.t[i], D, q)[1]; pv = v = 0; if (i > a) out[i - a - 1] = NaN; } const w = S.v[i] || 1e-6; pv += (S.h[i] + S.l[i] + S.c[i]) / 3 * tk * w; v += w; if (i >= a) out[i - a] = pv / v; }
       return poly(ctx, c, out, a, p.color, p.w);
     }
@@ -152,15 +152,15 @@ export function drawMain(ctx, c, ind, a, b) {
     }
     case 'killzones': {
       if (S.tf.sec > 3600 || isDaily(S.tf) || c.W / c.barW * S.tf.sec > 45 * 86400) return;
-      const d0 = tradingDay(S.t[a]) - 1, d1 = tradingDay(S.t[S.n - 1]);
+      const cal = c.market.cal, d0 = nyDay(S.t[a], cal) - 1, d1 = nyDay(S.t[S.n - 1], cal);
       ctx.font = FONT;
       const recent = {};
-      for (let d = d0; d <= d1; d++) { const wd = mod(d + 4, 7); if (wd === 0 || wd === 6) continue;
+      for (let d = d0; d <= d1; d++) { if (restDay(d, cal)) continue;
         for (const s of c.app.settings.sessions) { if (!s.on) continue;
           const f = hm(s.from), e = hm(s.to), base = dayStart(d), off = mod(f - 61200, 86400), t0 = base + off, t1 = t0 + mod(e - f, 86400);
           const i0 = from(S, t0), i1 = from(S, t1) - 1; if (i1 < i0) continue;
           let hi = i0, lo = i0; for (let i = i0; i <= i1; i++) { if (S.h[i] > S.h[hi]) hi = i; if (S.l[i] < S.l[lo]) lo = i; }
-          recent[s.name] = { s, hi, lo, i1, done: c.app.market.now >= t1 };
+          recent[s.name] = { s, hi, lo, i1, done: c.market.now >= t1 };
           const x0 = c.xi(i0) - c.barW / 2, x1 = c.xi(i1) + c.barW / 2, y0 = c.Y(S.h[hi] * tk), y1 = c.Y(S.l[lo] * tk);
           if (p.box && x1 > 0 && x0 < c.W) { ctx.fillStyle = rgba(s.color, 0.1); ctx.fillRect(x0, y0, x1 - x0, y1 - y0); if (p.labels && x1 - x0 > 30) c.labels.push({ text: s.name, col: c.ink, x: x0 + 2, y: y0 - 9, a: 0.65, left: true }); }
         } }
@@ -172,9 +172,9 @@ export function drawMain(ctx, c, ind, a, b) {
     }
     case 'opens': {
       if (S.tf.sec > 3600 || isDaily(S.tf)) return;
-      const m = c.app.market, M = m.m1, list = c.app.settings.opens.filter(x => x.on);
-      let d = tradingDay(m.now - 60), n = 0;
-      for (let g = 0; g < 40 && n < p.days; g++, d--) { const wd = mod(d + 4, 7); if (wd === 0 || wd === 6) continue; n++;
+      const m = c.market, M = m.m1, list = c.app.settings.opens.filter(x => x.on);
+      let d = nyDay(m.now - 60, m.cal), n = 0;
+      for (let g = 0; g < 40 && n < p.days; g++, d--) { if (restDay(d, m.cal)) continue; n++;
         for (const q of list) {
           const s0 = dayStart(d) + mod(hm(q.time) - 61200, 86400), i = upper(M.t, s0 - 1, m.cur); if (i >= m.cur || M.t[i] > s0 + 900) continue;
           const end = dayStart(d) + 86400, x0 = c.X(s0), pr = M.o[i] * tk, col = ink(q.color); level(ctx, c, x0, m.now >= end ? c.X(end) : c.W, pr, `${q.name} ${q.time}`, col);
@@ -184,7 +184,7 @@ export function drawMain(ctx, c, ind, a, b) {
       return;
     }
     case 'liquidity': {
-      const L = c.memo('liq' + p.len + ',' + p.eq, () => liquidity(S, p.len, p.eq * c.pip / tk, c.app.market.now)), last = S.c[S.n - 1];
+      const L = c.memo('liq' + p.len + ',' + p.eq, () => liquidity(S, p.len, p.eq * c.pip / tk, c.market.now)), last = S.c[S.n - 1];
       for (const [hi, col, name] of [[true, p.up, 'BSL'], [false, p.down, 'SSL']]) {
         const live = L.filter(q => q.hi === hi && q.end < 0).sort((x, y) => Math.abs(x.v - last) - Math.abs(y.v - last)).slice(0, p.max);
         for (const q of live) level(ctx, c, c.xi(q.i), c.W, q.v * tk, q.eq ? (hi ? 'EQH' : 'EQL') : name, col, 0, q.eq ? 2 : 1, !hi);
@@ -194,11 +194,11 @@ export function drawMain(ctx, c, ind, a, b) {
     }
     case 'structure': {
       ctx.font = FONT;
-      for (const q of c.memo('str' + p.len, () => structure(S, p.len, c.app.market.now))) { if (q.j < a || q.i > b || !(q.mss ? p.mss : p.bos)) continue; const y = Math.round(c.Y(q.v * tk)) + 0.5, x0 = c.xi(q.i), x1 = c.xi(q.j), col = q.up ? p.up : p.down; ctx.strokeStyle = ctx.fillStyle = col; ctx.lineWidth = 1; ctx.setLineDash(q.mss ? [] : [4, 3]); ctx.beginPath(); ctx.moveTo(x0, y); ctx.lineTo(x1, y); ctx.stroke(); ctx.setLineDash([]); if (x1 - x0 > 24) { ctx.textAlign = 'center'; ctx.textBaseline = q.up ? 'bottom' : 'top'; ctx.fillText(q.mss ? 'MSS' : 'BOS', (x0 + x1) / 2, q.up ? y - 2 : y + 3); } }
+      for (const q of c.memo('str' + p.len, () => structure(S, p.len, c.market.now))) { if (q.j < a || q.i > b || !(q.mss ? p.mss : p.bos)) continue; const y = Math.round(c.Y(q.v * tk)) + 0.5, x0 = c.xi(q.i), x1 = c.xi(q.j), col = q.up ? p.up : p.down; ctx.strokeStyle = ctx.fillStyle = col; ctx.lineWidth = 1; ctx.setLineDash(q.mss ? [] : [4, 3]); ctx.beginPath(); ctx.moveTo(x0, y); ctx.lineTo(x1, y); ctx.stroke(); ctx.setLineDash([]); if (x1 - x0 > 24) { ctx.textAlign = 'center'; ctx.textBaseline = q.up ? 'bottom' : 'top'; ctx.fillText(q.mss ? 'MSS' : 'BOS', (x0 + x1) / 2, q.up ? y - 2 : y + 3); } }
       return;
     }
     case 'blocks': {
-      ctx.font = FONT; const all = c.memo('obs' + p.len, () => orderBlocks(S, p.len, c.app.market.now));
+      ctx.font = FONT; const all = c.memo('obs' + p.len, () => orderBlocks(S, p.len, c.market.now));
       for (const up of [true, false]) for (const [list, brk] of [[all.filter(q => q.up === up && q.end < 0).slice(-p.max), false], [p.brk ? all.filter(q => q.up === up && q.end >= 0 && q.dead < 0).slice(-p.max) : [], true]]) for (const q of list) {
         const x0 = c.xi(brk ? q.end : q.i) - c.barW / 2, x1 = c.W, y0 = c.Y(q.top * tk), y1 = c.Y(q.bot * tk), col = up !== brk ? p.up : p.down; if (x0 > c.W || y1 < c.top || y0 > c.bottom) continue;
         ctx.fillStyle = rgba(col, brk ? 0.1 : 0.17); ctx.fillRect(x0, y0, x1 - x0, y1 - y0); ctx.strokeStyle = rgba(col, 0.7); ctx.lineWidth = 1; if (brk) ctx.setLineDash([4, 3]); ctx.strokeRect(x0 + 0.5, y0 + 0.5, x1 - x0, y1 - y0); const t = (up !== brk ? '+' : '-') + (brk ? 'BRK' : 'OB'), tw = ctx.measureText(t).width, tx = c.place(c.W - 6, (y0 + y1) / 2, tw); ctx.fillStyle = col; ctx.textAlign = 'right'; ctx.textBaseline = 'middle'; ctx.fillText(t, tx, (y0 + y1) / 2);
@@ -207,7 +207,7 @@ export function drawMain(ctx, c, ind, a, b) {
       return;
     }
     case 'range': {
-      if (isDaily(S.tf)) return; const q = c.app.market.series(p.src2 === 'This week' ? 'W' : 'D'), k = q.n - (p.src2 === 'Previous day' ? 2 : 1); if (k < 0) return;
+      if (isDaily(S.tf)) return; const q = c.market.series(p.src2 === 'This week' ? 'W' : 'D'), k = q.n - (p.src2 === 'Previous day' ? 2 : 1); if (k < 0) return;
       const hi = c.Y(q.h[k] * tk), lo = c.Y(q.l[k] * tk), m = (hi + lo) / 2, x = Math.max(0, c.X(q.t[k]));
       ctx.fillStyle = rgba(p.down, 0.07); ctx.fillRect(x, hi, c.W - x, m - hi); ctx.fillStyle = rgba(p.up, 0.07); ctx.fillRect(x, m, c.W - x, lo - m);
       level(ctx, c, x, c.W, (q.h[k] + q.l[k]) / 2 * tk, 'Equilibrium', c.ink, 1); ctx.font = FONT; ctx.textAlign = 'left'; ctx.fillStyle = p.down; ctx.textBaseline = 'top'; ctx.fillText('Premium', x + 6, hi + 4); ctx.fillStyle = p.up; ctx.textBaseline = 'bottom'; ctx.fillText('Discount', x + 6, lo - 4); return;
@@ -216,7 +216,7 @@ export function drawMain(ctx, c, ind, a, b) {
     case 'windows': case 'daysep': {
       if (S.tf.sec > 3600 || isDaily(S.tf) || c.W / c.barW * S.tf.sec > 45 * 86400) return; ctx.font = FONT;
       const w = ind.type === 'windows' ? p.times.split(',').map(x => /^\s*(\d{1,2}:\d{2})\s*-\s*(\d{1,2}:\d{2})\s*$/.exec(x)).filter(Boolean).map(x => [hm(x[1]), hm(x[2]), x[1]]) : [[hm(p.at), hm(p.at)]];
-      for (let d = tradingDay(S.t[a]) - 1, e = tradingDay(S.time(Math.min(b + 1, S.n + 400))) + 1; d <= e; d++) { const wd = mod(d + 4, 7); if (wd === 0 || wd === 6) continue;
+      const cal = c.market.cal; for (let d = nyDay(S.t[a], cal) - 1, e = nyDay(S.time(Math.min(b + 1, S.n + 400)), cal) + 1; d <= e; d++) { const wd = mod(d + 4, 7); if (restDay(d, cal)) continue;
         for (const [f, g, nm] of w) { const t0 = dayStart(d) + mod(f - 61200, 86400), x0 = c.X(t0) - (ind.type === 'daysep' ? c.barW / 2 : 0); if (x0 > c.W + 5) continue;
           if (ind.type === 'daysep') { if (x0 < 0) continue; ctx.strokeStyle = rgba(c.ink, 0.28); ctx.lineWidth = 1; ctx.setLineDash([2, 4]); ctx.beginPath(); ctx.moveTo(Math.round(x0) + 0.5, c.top); ctx.lineTo(Math.round(x0) + 0.5, c.bottom); ctx.stroke(); ctx.setLineDash([]); if (p.labels) { ctx.globalAlpha = 0.6; ctx.fillStyle = c.ink; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom'; ctx.fillText(['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][wd], x0 + 6, c.bottom - 6); ctx.globalAlpha = 1; } }
           else { const x1 = c.X(t0 + mod(g - f, 86400)); if (x1 < 0) continue; ctx.fillStyle = rgba(p.color, 0.09); ctx.fillRect(x0, c.top, x1 - x0, c.bottom - c.top); if (p.labels && x1 - x0 > 34) { ctx.fillStyle = p.color; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom'; ctx.fillText(nm, x0 + 4, c.bottom - 6); } } } }
@@ -224,12 +224,12 @@ export function drawMain(ctx, c, ind, a, b) {
     }
     case 'levels': {
       if (isDaily(S.tf)) return;
-      for (const [on, id, col, k] of [[p.day, 'D', p.color, 'PD'], [p.week, 'W', p.color2, 'PW']]) { if (!on) continue; const q = c.app.market.series(id), i = q.n - 2; if (i < 0) continue; const x = Math.max(0, c.X(q.t[i + 1])); level(ctx, c, x, c.W, q.h[i] * tk, k + 'H', ink(col), 1); level(ctx, c, x, c.W, q.l[i] * tk, k + 'L', ink(col), 1, 1, true); }
+      for (const [on, id, col, k] of [[p.day, 'D', p.color, 'PD'], [p.week, 'W', p.color2, 'PW']]) { if (!on) continue; const q = c.market.series(id), i = q.n - 2; if (i < 0) continue; const x = Math.max(0, c.X(q.t[i + 1])); level(ctx, c, x, c.W, q.h[i] * tk, k + 'H', ink(col), 1); level(ctx, c, x, c.W, q.l[i] * tk, k + 'L', ink(col), 1, 1, true); }
       return;
     }
     case 'fvg': {
-      S.lastClosed = bucket(S.t[S.n - 1], S.tf)[1] <= c.app.market.now;
-      const key = [S.tf.id, S.n, c.app.market.cur, Math.floor(a / 200), p.min].join();
+      S.lastClosed = bucket(S.t[S.n - 1], S.tf)[1] <= c.market.now;
+      const key = [S.tf.id, S.n, c.market.rev, Math.floor(a / 200), p.min].join();
       if (c.fvgKey !== key) { c.fvgKey = key; c.fvgs = gaps(S, tk, p, c.pip, Math.max(0, Math.floor(a / 200) * 200 - 400, S.n - 6000)); }
       ctx.font = FONT;
       const box = (g, i0, i1, col, dash) => { const x0 = c.xi(i0), x1 = i1 < 0 ? Math.min(c.W, c.xi(S.n - 1) + 40) : c.xi(i1); if (x1 < 0 || x0 > c.W) return; const y0 = c.Y(g.top), y1 = c.Y(g.bot); ctx.fillStyle = rgba(col, 0.2); ctx.fillRect(x0, y0, x1 - x0, y1 - y0); if (p.mid) { ctx.strokeStyle = rgba(col, 0.8); ctx.lineWidth = 1; ctx.setLineDash([3, 3]); ctx.beginPath(); ctx.moveTo(x0, (y0 + y1) / 2); ctx.lineTo(dash && x1 - x0 > 34 ? x1 - 32 : x1, (y0 + y1) / 2); ctx.stroke(); ctx.setLineDash([]); } if (dash && x1 - x0 > 34) { ctx.fillStyle = col; ctx.textAlign = 'right'; ctx.textBaseline = 'middle'; ctx.fillText('IFVG', x1 - 3, (y0 + y1) / 2); } };

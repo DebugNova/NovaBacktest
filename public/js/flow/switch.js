@@ -8,7 +8,7 @@ let lastCandles = '#/sessions', wait;
 // The last choice is kept with the order flow settings, never with the old ones.
 export async function startFace() {
   const s = await api('flow/settings').catch(() => ({}));
-  if (/^#\/(sessions|trades|analytics|chart\/)/.test(s.candlesAt || '')) lastCandles = s.candlesAt;
+  if (/^#\/(sessions|trades|analytics|live|chart\/)/.test(s.candlesAt || '')) lastCandles = s.candlesAt;
   if (!location.hash && s.face === 'flow') history.replaceState(null, '', '#/flow');
 }
 // The order flow view stores its own side of this, so here only the way back to the candles is written.

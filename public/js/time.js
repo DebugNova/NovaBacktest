@@ -45,45 +45,60 @@ export const NY = zone('America/New_York');
 export const mod = (a, b) => ((a % b) + b) % b;
 const DAY = 86400, WEEK = 604800, TWEEK = 5 * DAY;
 
+// Trading calendars. Without one the forex rules apply. 'cme': the day starts at 18:00 New York (index futures, gold), as on
+// TradingView's NQ1! and ES1!, so 4h candles start at 18:00, 22:00, 02:00, 06:00, 10:00 and 14:00. 'all': no breaks, UTC days (crypto).
+export const CALS = { cme: { id: 'cme', shift: 6 * 3600 }, all: { id: 'all', all: true } };
 // The FX trading day runs 17:00 to 17:00 New York time; the Sunday evening open belongs to Monday.
-export function tradingDay(t) {
-  let d = Math.floor((NY.local(t) + 7 * 3600) / DAY);
+export function tradingDay(t, cal) {
+  if (cal?.all) return Math.floor(t / DAY);
+  let d = Math.floor((NY.local(t) + (cal ? cal.shift : 7 * 3600)) / DAY);
   const wd = mod(d + 4, 7);
   if (wd === 6) d -= 1; else if (wd === 0) d += 1;
   return d;
 }
-export const dayStart = d => NY.toUtc(d * DAY - 7 * 3600);
-const monthStart = (y, m) => { let d = Date.UTC(y, m, 1) / 1000 / DAY; const wd = mod(d + 4, 7); if (wd === 6) d += 2; else if (wd === 0) d += 1; return dayStart(d); };
+export const dayStart = (d, cal) => cal?.all ? d * DAY : NY.toUtc(d * DAY - (cal ? cal.shift : 7 * 3600));
+// Days on which New York sessions and key opens are drawn: weekends count only where trading never stops.
+export const nyDay = (t, cal) => cal?.all ? Math.floor((NY.local(t) + 7 * 3600) / DAY) : tradingDay(t);
+export const restDay = (d, cal) => { const wd = mod(d + 4, 7); return !cal?.all && (wd === 0 || wd === 6); };
+const monthStart = (y, m, cal) => { let d = Date.UTC(y, m, 1) / 1000 / DAY; const wd = mod(d + 4, 7); if (cal?.all) return d * DAY; if (wd === 6) d += 2; else if (wd === 0) d += 1; return dayStart(d, cal); };
+// Whether the market is normally open at t. Holidays are not known here.
+export function tradingHours(t, cal) {
+  if (cal?.all) return true; const L = NY.local(t), wd = mod(Math.floor(L / DAY) + 4, 7), s = mod(L, DAY);
+  if (wd === 6 || (wd === 5 && s >= 61200) || (wd === 0 && s < (cal ? 64800 : 61200))) return false; return !(cal && s >= 61200 && s < 64800);
+}
 
 // Trading seconds: a clock that pauses at weekends. Used to project the time axis past the last bar.
 const REF = 3 * DAY + 17 * 3600;
-export function tradeSec(t) { const L = NY.local(t) - REF, w = Math.floor(L / WEEK); return w * TWEEK + Math.min(L - w * WEEK, TWEEK); }
-export function fromTradeSec(s) { const w = Math.floor(s / TWEEK); return NY.toUtc(w * WEEK + (s - w * TWEEK) + REF); }
+export function tradeSec(t, cal) { if (cal?.all) return t; const L = NY.local(t) - REF, w = Math.floor(L / WEEK); return w * TWEEK + Math.min(L - w * WEEK, TWEEK); }
+export function fromTradeSec(s, cal) { if (cal?.all) return s; const w = Math.floor(s / TWEEK); return NY.toUtc(w * WEEK + (s - w * TWEEK) + REF); }
 
-const UNIT = { m: 60, h: 3600 };
+const UNIT = { s: 1, m: 60, h: 3600 };
 export function parseTf(id) {
   if (id === 'D' || id === '1D') return { id: 'D', kind: 'D', sec: DAY };
   if (id === 'W' || id === '1W') return { id: 'W', kind: 'W', sec: TWEEK };
   if (id === 'M' || id === '1M') return { id: 'M', kind: 'M', sec: 21.7 * DAY };
-  const m = /^(\d{1,4})(m|h)$/.exec(id);
+  const m = /^(\d{1,4})(s|m|h)$/.exec(id);
   if (!m) return null;
   const sec = m[1] * UNIT[m[2]];
-  if (sec < 60 || sec >= DAY) return null;
+  if (sec < 1 || sec >= DAY) return null;
+  if (sec < 60) return 60 % sec ? null : { id: sec + 's', kind: 'I', sec }; // seconds exist only in Live
+  if (sec % 60) return null;
   return { id: sec % 3600 === 0 ? sec / 3600 + 'h' : sec / 60 + 'm', kind: 'I', sec };
 }
 // Start and end of the candle that contains t. Up to 1h it aligns to the clock; above, to the 17:00 NY open (as TradingView does for FX).
 export function bucket(t, tf, out = [0, 0]) {
+  const cal = tf.cal;
   if (tf.kind === 'I') {
     if (3600 % tf.sec === 0) { out[0] = Math.floor(t / tf.sec) * tf.sec; out[1] = out[0] + tf.sec; return out; }
-    const d = tradingDay(t), s = dayStart(d), e = s + DAY;
+    const d = tradingDay(t, cal), s = dayStart(d, cal), e = s + DAY;
     out[0] = s + Math.floor((t - s) / tf.sec) * tf.sec; out[1] = t < e ? Math.min(out[0] + tf.sec, e) : out[0] + tf.sec;
     return out;
   }
-  const d = tradingDay(t);
-  if (tf.kind === 'D') { out[0] = dayStart(d); out[1] = dayStart(d + 1); return out; }
-  if (tf.kind === 'W') { const w = d - mod(d + 3, 7); out[0] = dayStart(w); out[1] = dayStart(w + 5); return out; }
+  const d = tradingDay(t, cal);
+  if (tf.kind === 'D') { out[0] = dayStart(d, cal); out[1] = dayStart(d + 1, cal); return out; }
+  if (tf.kind === 'W') { const w = d - mod(d + 3, 7); out[0] = dayStart(w, cal); out[1] = dayStart(w + (cal?.all ? 7 : 5), cal); return out; }
   const x = new Date(d * DAY * 1000), y = x.getUTCFullYear(), m = x.getUTCMonth();
-  out[0] = monthStart(y, m); out[1] = monthStart(y, m + 1);
+  out[0] = monthStart(y, m, cal); out[1] = monthStart(y, m + 1, cal);
   return out;
 }
 export const isDaily = tf => tf.kind !== 'I';
@@ -91,6 +106,7 @@ export const isDaily = tf => tf.kind !== 'I';
 export const labelDate = (t, tf, z) => isDaily(tf) ? new Date((NY.local(t) + 7 * 3600) * 1000) : z.date(t);
 export const fmtDate = d => `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} '${p2(d.getUTCFullYear() % 100)}`;
 export const fmtTime = d => `${p2(d.getUTCHours())}:${p2(d.getUTCMinutes())}`;
+export const fmtSec = d => `${fmtTime(d)}:${p2(d.getUTCSeconds())}`;
 export const fmtFull = (t, z) => { const d = z.date(t); return `${DAYS[d.getUTCDay()]} ${fmtDate(d)}  ${fmtTime(d)}`; };
 export const isoDate = d => `${d.getUTCFullYear()}-${p2(d.getUTCMonth() + 1)}-${p2(d.getUTCDate())}`;
 export const hm = s => { const [h, m] = s.split(':'); return h * 3600 + m * 60; };

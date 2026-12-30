@@ -231,7 +231,7 @@ function paintGhost(ctx, d, c, P) {
 }
 function lineStats(ctx, d, c, a, b) {
   const [p, q] = d.pts, df = q.p - p.p, bars = c.series.idx(q.t) - c.series.idx(p.t), an = Math.atan2(a[1] - b[1], b[0] - a[0]) * 180 / Math.PI;
-  pill(ctx, b[0] + 10, b[1] + (b[1] < a[1] ? 14 : -14), `${df >= 0 ? '+' : ''}${(df / c.pip).toFixed(1)} pips (${(df / p.p * 100).toFixed(2)}%)   ${bars} bars, ${fmtDur(Math.abs(q.t - p.t))}   ${an.toFixed(1)}°`, '#2a2e39');
+  pill(ctx, b[0] + 10, b[1] + (b[1] < a[1] ? 14 : -14), `${df >= 0 ? '+' : ''}${(df / c.pip).toFixed(1)} ${c.word} (${(df / p.p * 100).toFixed(2)}%)   ${bars} bars, ${fmtDur(Math.abs(q.t - p.t))}   ${an.toFixed(1)}°`, '#2a2e39');
 }
 function paintMeasure(ctx, d, c, a, b) {
   const [p, q] = d.pts, up = q.p >= p.p, k = up ? '#1f5eff' : '#e5484d', x = Math.min(a[0], b[0]), y = Math.min(a[1], b[1]), w = Math.abs(b[0] - a[0]), h = Math.abs(b[1] - a[1]);
@@ -239,10 +239,10 @@ function paintMeasure(ctx, d, c, a, b) {
   ctx.strokeStyle = k; ctx.lineWidth = 1; ctx.setLineDash([]); ctx.beginPath(); const mx = x + w / 2, my = y + h / 2, s = up ? 1 : -1, r = b[0] >= a[0] ? 1 : -1;
   ctx.moveTo(mx, a[1]); ctx.lineTo(mx, b[1]); ctx.moveTo(mx - 4, b[1] + 6 * s); ctx.lineTo(mx, b[1]); ctx.lineTo(mx + 4, b[1] + 6 * s); ctx.moveTo(a[0], my); ctx.lineTo(b[0], my); ctx.moveTo(b[0] - 6 * r, my - 4); ctx.lineTo(b[0], my); ctx.lineTo(b[0] - 6 * r, my + 4); ctx.stroke();
   const df = q.p - p.p, bars = c.series.idx(q.t) - c.series.idx(p.t);
-  pill(ctx, mx, up ? y - 16 : y + h + 16, `${(df / c.pip).toFixed(1)} pips (${(df / p.p * 100).toFixed(2)}%)   ${bars} bars, ${fmtDur(Math.abs(q.t - p.t))}`, k, '#fff', 'center');
+  pill(ctx, mx, up ? y - 16 : y + h + 16, `${(df / c.pip).toFixed(1)} ${c.word} (${(df / p.p * 100).toFixed(2)}%)   ${bars} bars, ${fmtDur(Math.abs(q.t - p.t))}`, k, '#fff', 'center');
 }
 function paintPosition(ctx, d, c, active) {
-  const b = posBox(d, c), w = b.x1 - b.x0, e = d.pts[0].p, info = c.app.positionInfo(d);
+  const b = posBox(d, c), w = b.x1 - b.x0, e = d.pts[0].p, info = c.app.positionInfo(d, c);
   ctx.setLineDash([]);
   ctx.fillStyle = 'rgba(8,153,129,.22)'; ctx.fillRect(b.x0, Math.min(b.y, b.yt), w, Math.abs(b.yt - b.y));
   ctx.fillStyle = 'rgba(229,72,77,.22)'; ctx.fillRect(b.x0, Math.min(b.y, b.ys), w, Math.abs(b.ys - b.y));
@@ -250,8 +250,8 @@ function paintPosition(ctx, d, c, active) {
   const mx = (b.x0 + b.x1) / 2, up = d.type === 'long' ? -1 : 1;
   if (active || w > 90) {
     const tp = Math.abs(d.tp - e), sl = Math.abs(d.sl - e);
-    pill(ctx, mx, b.yt + 13 * up, `Target ${c.fmt(d.tp)}  ${(tp / c.pip).toFixed(1)} pips  $${info.reward}`, '#067a67', '#fff', 'center');
-    pill(ctx, mx, b.ys - 13 * up, `Stop ${c.fmt(d.sl)}  ${(sl / c.pip).toFixed(1)} pips  $${info.risk}`, '#d93c42', '#fff', 'center');
+    pill(ctx, mx, b.yt + 13 * up, `Target ${c.fmt(d.tp)}  ${(tp / c.pip).toFixed(1)} ${c.word}  $${info.reward}`, '#067a67', '#fff', 'center');
+    pill(ctx, mx, b.ys - 13 * up, `Stop ${c.fmt(d.sl)}  ${(sl / c.pip).toFixed(1)} ${c.word}  $${info.risk}`, '#d93c42', '#fff', 'center');
     pill(ctx, mx, b.y, `${info.lots} lots   RR ${(tp / sl).toFixed(2)}`, '#2a2e39', '#fff', 'center');
   }
 }

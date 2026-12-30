@@ -8,7 +8,7 @@ Source: CSV files in the folder set as `dataDir` in `config.json`, one folder pe
 | 1 hour | May 2003 | Older candles on 1h charts and above |
 | Daily | 1973 | Older candles on daily, weekly and monthly charts |
 
-The 1-minute data ends on 23 December 2026. About 38 other markets are in the same folder but are not used yet.
+The 1-minute data ends on 23 December 2026. The other markets are described below.
 
 ## Candle rules
 
@@ -28,8 +28,15 @@ On Christmas Day the forex market is shut, but the files still hold a few hundre
 - 82 one-minute spikes over 12 pips. The ones looked at mostly fall at scheduled news times or the 17:00 rollover, so they are kept.
 - `tools/browser/candles.cjs` rebuilds candles from the CSV files on its own and compares numbers and screen pixels: 13,020 candles, no differences.
 
+## Other markets
+
+38 markets of the folder can be used. Each one is prepared the first time it is opened (about 3 s, 65 MB) into `%LOCALAPPDATA%\BacktestReplay\cache`, outside the synced project folder. EURUSD stays in `cache/`. The 1-minute data starts in 2020 (EURUSD and gold 2019, platinum 2021, XAUEUR 2023).
+
+- Checked on 30 December 2026: all 5m and 15m candles of 2021 and 2025 of all 38 markets match the supplied files, about 7 million candles, no impossible prices.
+- The holiday filter is for forex only. Short days of indices and metals are real, for example the trading halts of March 2020.
+- Profit in another currency is turned into dollars with the last daily close before the trade (`Market.rate()`), so nothing from the future is used.
+- One lot: 100,000 units in forex, 100 oz gold, 5,000 oz silver, 1,000 barrels, 1 dollar (or euro, pound, yen) per point in indices, 1 coin.
+
 ## Adding a market
 
-1. Add it under `symbols` in `config.json` with `digits`, `pip`, `contract` and `description`.
-2. Restart the app so the cache is built.
-3. Still to write: a market picker (the app opens the first symbol), profit conversion for pairs not quoted in dollars, and price rounding. Several places round to 5 decimals with `toFixed(5)`.
+Add a line to `public/js/markets.js`. `csv` is the name of its folder. The server has to be started again.

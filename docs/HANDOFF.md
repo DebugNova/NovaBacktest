@@ -1,6 +1,6 @@
 # Current state
 
-Last updated: 30 December 2026, version 1.4.0. All unit and browser tests pass. Code is on GitHub: DebugNova/NovaBacktest, branch `main`. Price data, `cache/` and `userdata/` are not uploaded.
+Last updated: 30 December 2026, version 1.6.0. All unit and browser tests pass. Code is on GitHub: DebugNova/NovaBacktest, branch `main`. Price data, `cache/` and `userdata/` are not uploaded.
 
 ## Built so far
 
@@ -15,7 +15,22 @@ Last updated: 30 December 2026, version 1.4.0. All unit and browser tests pass. 
 
 Built in phases. The state of each phase is in `orderflow setup/STATUS.md`, how it works in `docs/ORDERFLOW.md`. The work stays on this computer: commit, never push.
 
-## Latest changes (1.4.0)
+- Live charts for EURUSD, GBPUSD, gold, Nasdaq, S&P 500 and Bitcoin, see `docs/LIVE.md`
+
+## Latest changes (1.6.0)
+
+- 38 markets in the backtest, one per session. Clicking the market name on the chart opens another market with the same dates and settings.
+- 39 markets in Live, with a symbol search like TradingView (`picker.js`): click the name, press plus, or just start typing. Stars put markets into the bar.
+- Charts of 1, 5, 10, 15 and 30 seconds in Live. The price files have no seconds, so the backtest cannot.
+- Live reads faster, repairs minutes MetaTrader loads late, and never freezes prices with history requests.
+
+## Changes in 1.5.0
+
+- "Backtest | Live" at the top. Live uses the same charts, tools, indicators and presets. Backtest sessions are not touched by it.
+- The bar under the chart shows connection, all markets, clock, bid and ask. Side panels: watchlist, alerts, position size, object tree. Open trades of the MT5 account are shown, never changed.
+- The owner trades from the phone with a prop firm (FundedNext or Funding Pips) and wants to analyze here.
+
+## Changes in 1.4.0
 
 - Indicator window: an added indicator leaves the list and its row travels to "On this chart"; removing sends it back. Search, hide, settings, and a plus for a second EMA or SMA.
 - Movement across the interface (`public/js/motion.js`): dialogs, menus, messages, side and bottom panels, focus mode, highlights, lists, pages. Charts fade between timeframes and dates (`veil()`) and slide for a new candle (`slideTo`); prices are always exact at once.
@@ -40,11 +55,10 @@ Built in phases. The state of each phase is in `orderflow setup/STATUS.md`, how 
 - Look and feel of FX Replay and TradingView, grey chart, dark frame
 - Very smooth movement, as much chart area as possible, good on every screen size
 - Midnight Open and New York Open drawn automatically
-- EURUSD only for now
 
 ## Known limits
 
-- No candles below 1 minute: the data has none.
+- No candles below 1 minute in the backtest: the data has none.
 - No news calendar and no order flow: the data has none.
 - Drawdown is measured on closed trades only.
 - Automatic swings, structure and order blocks appear a few candles late, because they wait for confirmation.
@@ -52,7 +66,8 @@ Built in phases. The state of each phase is in `orderflow setup/STATUS.md`, how 
 
 ## Ideas not started
 
-- More markets, and SMT divergence between EURUSD and GBPUSD
+- Live: alerts on trend lines, news calendar, paper trading on live prices
+- SMT divergence between two markets, dollar index (DXY)
 - Labels for candle 1, 2 and 3 on the higher timeframe candles, as in the TTrades model
 - Chart picture saved with each trade
 - Drawings shown only on chosen timeframes

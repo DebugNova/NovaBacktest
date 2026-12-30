@@ -1,6 +1,6 @@
 # Backtest Replay
 
-A local web app for replaying EURUSD candle by candle, trading it on paper and reading the statistics. The owner is an ICT trader and compares everything with TradingView and FX Replay. Read `docs/HANDOFF.md` for the current state and open ideas.
+A local web app for replaying markets candle by candle, trading it on paper and reading the statistics. The owner is an ICT trader and compares everything with TradingView and FX Replay. Read `docs/HANDOFF.md` for the current state and open ideas.
 
 ## Commands
 
@@ -9,7 +9,7 @@ A local web app for replaying EURUSD candle by candle, trading it on paper and r
 - Browser tests, about 20 s: `npm install` once, then `npm run test:browser` (one suite: `npm run test:browser htf`)
 - Rebuild the price cache: `npm run build-data`
 
-The owner often has the app open on port 5178. Files in `public/` are served from disk, so a page reload shows changes. Only changes to `server.js`, `scripts/` or `config.json` need `start.bat` closed and started again; ask the owner to do that instead of ending their process.
+The owner often has the app open on port 5178. Files in `public/` are served from disk, so a page reload shows changes. Only changes to `server.js`, `scripts/`, `live/`, `flow/` or `config.json` need `start.bat` closed and started again; ask the owner to do that instead of ending their process.
 
 ## Rules
 
@@ -23,12 +23,22 @@ The owner often has the app open on port 5178. Files in `public/` are served fro
 - Nothing should pop in or out. Use the helpers in `motion.js`: `leave()` before removing, `flip()` for lists, `slideMark()` for a chosen button, `veil()` for the chart. Keep it under about 250 ms and never delay prices.
 - Interface text is short, plain English. Use `put()` instead of `replaceChildren()`; it skips empty values.
 
+## Live charts
+
+The candle workspace with live prices from MetaTrader 5 and Binance, at `#/live`. Read `docs/LIVE.md` before changing it.
+
+- Code: `live/` (server, everything under `/api/live`), `public/js/live.js` (the desk), `public/js/livedata.js` (growing candles), `public/css/live.css`.
+- Never request MetaTrader history of earlier years while the market is open: it freezes all prices for seconds. See `docs/LIVE.md`.
+- Read-only: never add code that can place or change an order unless the owner clearly asks for it.
+- The owner agreed to Python for reading MetaTrader 5. The rest stays plain JavaScript without packages.
+- In chart, indicator and drawing code use `c.market` and `c.draws`, never `c.app.market`: in Live every chart has its own market.
+
 ## Order flow view
 
 A second face of the app at `#/flow`, switched at the top or with Alt+O. The candle view must not change because of it.
 
 - Code: `public/js/flow/` (view), `public/js/flow/calc/` (pure calculations, also run in Node), `public/css/flow.css`, `flow/` (server, everything under `/api/flow/`), `test/flow/`, `tools/browser/flow-*.cjs`.
-- Rules, phases and state: `orderflow setup/11-build-plan.md`, `PROMPTS.md`, `STATUS.md`. That folder is private study material and is not in git. Its pictures never go into the app.
+- Rules, phases and state: `orderflow setup/11-build-plan.md`, `PROMPTS.md`, `STATUS.md`. That folder is private study material: keep this repository private. Its pictures never go into the app.
 - Settings: `userdata/flow/`, with their own version `V` and `upgrade()` in `public/js/flow/store.js`.
 - Live and replay use the same event stream. Prices are whole ticks, times UTC milliseconds. No future data.
 - Style names of `app.css` such as `.row` and `.cell` also apply here. Pick other names for new parts.
@@ -38,8 +48,10 @@ A second face of the app at `#/flow`, switched at the top or with Alt+O. The can
 | File | Job |
 |---|---|
 | `server.js` | Static files, price data, saving sessions and settings. Local access only |
-| `scripts/build-data.js` | CSV files to `cache/EURUSD.bin` |
-| `public/js/time.js` | Time zones, forex trading day, candle boundaries, session times |
+| `scripts/build-data.js` | CSV files to one compact file per market, dollar rates |
+| `public/js/markets.js` | Every market for Live and Backtest: names, digits, trading day, search words |
+| `public/js/picker.js` | Symbol search and logos |
+| `public/js/time.js` | Time zones, trading days per kind of market, candle boundaries, session times |
 | `public/js/data.js` | `Market` and `Series`: building every timeframe from 1-minute data, holidays |
 | `public/js/engine.js` | Simulated broker: fills, stops, balance, going back in time |
 | `public/js/stats.js` | Performance statistics |
