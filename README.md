@@ -18,7 +18,7 @@ Press **Live** at the top for moving candles: forex, indices, metals and crypto,
 
 ## Order flow
 
-Press **Order flow** at the top (or Alt+O) for the second view: who buys and who sells, trade by trade. It uses free data of Binance futures, for example BTCUSDT. It is for paper trading only and cannot send real orders.
+Press **Order flow** at the top (or Alt+O) for the second view: who buys and who sells, trade by trade. It uses free data of Binance futures: Bitcoin and other crypto, and Binance's own small markets for the Nasdaq (QQQ), the S&P 500 (SPY), gold, silver, oil, EUR/USD, GBP/USD and USD/JPY. It is for paper trading only and cannot send real orders.
 
 First time: press **New here? Two minute tour** at the bottom. It loads five days and ends with your first paper trade.
 
@@ -32,6 +32,8 @@ First time: press **New here? Two minute tour** at the bottom. It loads five day
 - **Search** (Ctrl+K or /): everything the view can do.
 - **Look**: settings have a light look and colours for red-green weakness.
 - **Backup**: settings, "Backup and restore". Market data is not in it, it can be downloaded again.
+
+The Nasdaq, S&P, gold and currency markets are Binance's own, not the futures of the CME. QQQ and SPY show the price of the fund, not NQ or ES points, and volume and order book hold only what is traded on Binance. To check on this computer that their live feed works: `node tools/flow/check-markets.mjs`.
 
 Numbers of the setups are start values, not proven ones. Run the backtest before you trust any of them. Without the page: `node tools/flow/backtest.mjs BTCUSDT`.
 

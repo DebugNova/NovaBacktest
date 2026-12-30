@@ -23,6 +23,17 @@ Prices are ticks, sizes are lots (smallest size step), times are UTC millisecond
 - Folder: `%LOCALAPPDATA%\BacktestReplay\flow`, or `BT_FLOWDATA`. With `BT_USERDATA` set there is no internet and a throwaway folder, unless `BT_FLOW_EXCHANGE` names a pretend exchange (`tools/flow/fake-exchange.mjs`).
 - `calc/digest.js`: the short form of a day (volume per price for each half hour, minute candles), for profiles over many days.
 
+## Funds, metals and currencies
+
+`calc/kinds.js` knows the names (`KNOWN`), what is offered with one click (`FIRST`), the search words, the note "not the CME", and the days on which the real market is closed.
+
+- `flow/markets.js`, `pick()`: crypto paid in USDT, and `TRADIFI_PERPETUAL` in USDT or USDC. The kind comes from `underlyingType` (EQUITY, COMMODITY, FX). Raise `V` there when the list holds more than before, or an old `markets.json` hides it for a day.
+- A market keeps the price step it had when it was first used here (`used` in `markets.json`), because stored days, drawings and trades count in it. The exchange makes steps finer now and then. Such prices go to the tick on the side they came from, and `Fold` in `calc/book.js` adds up the sizes.
+- Silence is normal. `Collector.pulse()` asks the exchange before it calls a quiet line lost, `greet()` asks for the newest trade after every connection, `firstOf()` looks for the first trade of the day hour by hour, and `Feed.quiet()` lets the clock go on without trades.
+- `closedDay()`: weekends and New York holidays are no "yesterday" for profiles, bias, volatility and the filter for big trades, and no day for setups and backtest. For metals and currencies only 1 January and 25 December. Short days are not known. The switch "Also on weekends" is for crypto only.
+- Always give calculations the market (`symbol`, `kind`), or they take it for crypto.
+- `tools/flow/fake-thin.mjs`: the same markets, invented, for the pretend exchange. `test/flow/markets.test.js` uses them.
+
 ## From the server to the screen
 
 `worker.js` runs in a Web Worker. `feed.js` gives it one stream for live and replay: `reset, trades, book, time`. `calc/desk.js` holds the tape and all tools and hands out only what changed. The page talks to it through `core.js`.
@@ -98,5 +109,7 @@ Only the main window writes files, trades, alerts and the signal log. A guest se
 `tools/flow/node-worker.mjs` runs the real `worker.js` in Node, so `test/flow/worker.test.js` can check page and worker together. `test/flow/invent.mjs` makes days whose result is known.
 
 ## Checks by hand (use the internet)
+
+`node tools/flow/check-markets.mjs` checks list, live trades, order book and past files of the funds, metals and currencies. It needs no running app and stores nothing.
 
 `node tools/flow/check-day.mjs BTCUSDT 2026-12-28`, `node tools/flow/check-live.mjs BTCUSDT`, `node tools/flow/speed.mjs BTCUSDT 2026-12-28`, `node tools/flow/compare-python.mjs`.

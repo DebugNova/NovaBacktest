@@ -3,7 +3,8 @@ import { footprint, imbalances, stacked, minRow } from './bars.js';
 import { Patterns } from './patterns.js';
 import { ivb, ivbBreak, IVB } from './lines.js';
 import { valueArea } from './profile.js';
-import { nyTime, lastSession, weekend } from './sessions.js';
+import { nyTime, lastSession } from './sessions.js';
+import { closedDay, offDay } from './kinds.js';
 import { QS } from './digest.js';
 import { autoGroup } from './profiles.js';
 
@@ -38,9 +39,11 @@ export class ChartTools {
     return { closed: c, imb: this.imb.slice(-1500), poc: Int32Array.from(F.poc), val: Int32Array.from(F.val), vah: Int32Array.from(F.vah), flow: F.flow.slice(-600), hints: this.patterns.list.slice(-2500), effort: this.effort.zones.slice(-200), groups: { imb: this.gI, framing: F.group } };
   }
 }
+// The last stored day before `day` that can say what is large: not a weekend of a market that is closed then, and not a day with hardly any trades.
+export function lastBusy(digs, day, m) { let d = null; for (const x of digs) if (x && x.day < day && !(x.merged < 500) && !closedDay(x.day / 864e5, m) && (!d || x.day > d.day)) d = x; return d; }
 // Smallest size that counts as big: the chosen share of all joined trades of the last stored day before `t`, else of what was seen so far.
 export function bigFilter(desk, pct) {
-  const day = Math.floor(desk.t / 864e5) * 864e5; let d = null; for (const x of desk.profiles.dig.values()) if (x && x.day < day && (!d || x.day > d.day)) d = x; if (d) { let i = QS.indexOf(pct); if (i < 0) i = QS.findIndex(q => q >= pct); return { size: d.q[i < 0 ? QS.length - 1 : i], from: d.day }; }
+  const day = Math.floor(desk.t / 864e5) * 864e5, d = lastBusy(desk.profiles.dig.values(), day, desk.market); if (d) { let i = QS.indexOf(pct); if (i < 0) i = QS.findIndex(q => q >= pct); return { size: d.q[i < 0 ? QS.length - 1 : i], from: d.day }; }
   const s = desk.big.sizes || []; const half = Math.floor(s.length / 500) * 500; if (half < 500) return { size: Infinity, from: null }; if (desk.filterN !== half) { desk.filterN = half; const a = Float64Array.from(s.slice(0, half)).sort(); desk.filterV = a; } return { size: desk.filterV[Math.min(half - 1, Math.floor(pct * half))], from: 'today' };
 }
 // Opening ranges of all New York days on the tape, with the break by a finished one-minute candle.
@@ -52,14 +55,14 @@ export function openings(desk, set) {
 // Honest and simple: how far does this market move on a normal day, and how much of it is used?
 export function volatility(desk, kind = 'cash') {
   const now = desk.t, P = desk.profiles, digs = [...P.dig.values()].filter(Boolean).sort((a, b) => a.day - b.day), M = desk.m1, span = (a, b) => { let h = -Infinity, l = Infinity; for (const d of digs) if (d.day < P.tapeFrom() && d.day + 864e5 > a && d.day < b) for (let i = Math.max(0, Math.ceil((a - d.day) / 60000)); i < Math.min(1440, (b - d.day) / 60000); i++) { const k = i * 6; if (d.min[k]) { h = Math.max(h, d.min[k + 1]); l = Math.min(l, d.min[k + 2]); } } for (let i = Math.max(0, M.find(a)); i < M.n && M.slot(i) < b; i++) if (M.slot(i) >= a) { h = Math.max(h, M.h[i]); l = Math.min(l, M.l[i]); } return h > l ? h - l : 0; }, avg = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : null;
-  const s = P.list(kind, 22), done = s.filter(x => x.to <= now), cur = s.find(x => x.to > now && x.from <= now), days = done.slice(-10).map(x => span(x.from, x.to)).filter(Boolean), mean = avg(days), used = cur ? span(cur.from, now + 1) : null; const or = done.slice(-20).map(x => span(x.from, x.from + 18e5)).filter(Boolean), orNow = cur && now >= cur.from + 18e5 ? span(cur.from, cur.from + 18e5) : null, hour = span(now - 36e5, now + 1), usual = []; for (let k = 1; k <= 10; k++) { const v = now - k * 864e5 - 36e5 >= P.oldest() ? span(now - k * 864e5 - 36e5, now - k * 864e5) : 0; if (v) usual.push(v); }
+  const s = P.list(kind, 22), done = s.filter(x => x.to <= now), cur = s.find(x => x.to > now && x.from <= now), days = done.slice(-10).map(x => span(x.from, x.to)).filter(Boolean), mean = avg(days), used = cur ? span(cur.from, now + 1) : null; const or = done.slice(-20).map(x => span(x.from, x.from + 18e5)).filter(Boolean), orNow = cur && now >= cur.from + 18e5 ? span(cur.from, cur.from + 18e5) : null, hour = span(now - 36e5, now + 1), usual = []; for (let k = 1; k <= 10; k++) { if (P.closed(Math.floor(now / 864e5) - k)) continue; const v = now - k * 864e5 - 36e5 >= P.oldest() ? span(now - k * 864e5 - 36e5, now - k * 864e5) : 0; if (v) usual.push(v); }
   const ratio = usual.length >= 2 ? hour / avg(usual) : null; return { mean, days: days.length, used, open: orNow, openMean: avg(or), hour, ratio, usual: usual.length, word: ratio === null ? null : ratio >= 1.4 ? 'High' : ratio <= 0.7 ? 'Low' : 'Mid', tight: ratio !== null && ratio < 0.6 };
 }
 export { lastSession };
 // What the opening range did on every stored day before `now`. Works on the minute candles of the short form.
-export function ivbStats(digs, now, { minutes = 30, hour = 9.5, close = 16, weekends = false } = {}) {
+export function ivbStats(digs, now, { minutes = 30, hour = 9.5, close = 16, weekends = false, market = null } = {}) {
   const D = digs.filter(Boolean).sort((a, b) => a.day - b.day), by = new Map(D.map(d => [d.day, d])), out = [], bar = t => { const d = by.get(Math.floor(t / 864e5) * 864e5), k = d && Math.round((t - d.day) / 60000) * 6; return d && d.min[k] ? [d.min[k], d.min[k + 1], d.min[k + 2], d.min[k + 3]] : null; };
-  for (const d of D) { const a = nyTime(d.day + 15 * 36e5, hour), z = close > hour ? nyTime(d.day + 15 * 36e5, close) : a + 6.5 * 36e5, ny = Math.floor((a - 5 * 36e5) / 864e5); if (z > now || !weekends && weekend(ny)) continue; let hi = -Infinity, lo = Infinity, n = 0; for (let t = a; t < a + minutes * 60000; t += 60000) { const b = bar(t); if (b) { hi = Math.max(hi, b[1]); lo = Math.min(lo, b[2]); n++; } } if (n < minutes * 0.8 || hi <= lo) continue; const size = hi - lo; let side = 0, far = 0, at = null, last = null, back = 0, both = false;
+  for (const d of D) { const a = nyTime(d.day + 15 * 36e5, hour), z = close > hour ? nyTime(d.day + 15 * 36e5, close) : a + 6.5 * 36e5, ny = Math.floor((a - 5 * 36e5) / 864e5); if (z > now || offDay(ny, market, weekends)) continue; let hi = -Infinity, lo = Infinity, n = 0; for (let t = a; t < a + minutes * 60000; t += 60000) { const b = bar(t); if (b) { hi = Math.max(hi, b[1]); lo = Math.min(lo, b[2]); n++; } } if (n < minutes * 0.8 || hi <= lo) continue; const size = hi - lo; let side = 0, far = 0, at = null, last = null, back = 0, both = false;
     for (let t = a + minutes * 60000; t < z; t += 60000) { const b = bar(t); if (!b) continue; last = b[3]; if (!side) { if (b[3] > hi) side = 1; else if (b[3] < lo) side = -1; if (side) { at = t; far = Math.max(0, side > 0 ? b[1] - hi : lo - b[2]); } continue; } far = Math.max(far, side > 0 ? b[1] - hi : lo - b[2]); if (side > 0 ? b[3] < lo : b[3] > hi) both = true; if (side > 0 ? b[2] < hi : b[1] > lo) back = 1; } if (last === null) continue;
     out.push({ day: new Date(a).toISOString().slice(0, 10), high: hi, low: lo, size, side, at, reach: far / size, beyond: side ? (side > 0 ? last > hi : last < lo) : false, back: !!back, both }); }
   const br = out.filter(x => x.side), pick = (list, q) => { if (!list.length) return null; const r = list.map(x => x.reach).sort((a, b) => b - a); return r[Math.min(r.length - 1, Math.ceil(q * r.length) - 1)]; }, sum = l => ({ n: l.length, beyond: l.filter(x => x.beyond).length, back: l.filter(x => x.back).length, both: l.filter(x => x.both).length, protection: pick(l, 0.67), mean: l.length ? l.reduce((a, x) => a + x.reach, 0) / l.length : null });

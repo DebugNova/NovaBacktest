@@ -3,6 +3,7 @@
 // A file is { day, base, rows, n } in the stored form. Runs in the worker, and in Node for the tests.
 import { open, DAY, dayOf, dayName, dayMs, put, find, TMASK } from './calc/format.js';
 import { moments, readBlockHead, BHEAD } from './calc/bookformat.js';
+import { kindOf } from './calc/kinds.js';
 
 // A day that is still growing.
 export class GrowDay {
@@ -29,12 +30,14 @@ export class Feed {
 
   // ---- live
   async live(symbol, back = 1) {
-    this.close(); const run = this.run; this.mode = 'live'; this.symbol = symbol; this.back = back; this.wait = []; this.pre = []; this.today = null; const es = this.es = new this.Source(`${this.api}live/${symbol}`), on = (k, f) => es.addEventListener(k, e => { if (run === this.run) f(JSON.parse(e.data)); });
+    this.close(); const run = this.run; this.mode = 'live'; this.symbol = symbol; this.back = back; this.wait = []; this.pre = []; this.today = null; this.note = null; this.took = this.clock(); this.timer = setInterval(() => this.quiet(), 500); const es = this.es = new this.Source(`${this.api}live/${symbol}`), on = (k, f) => es.addEventListener(k, e => { if (run === this.run) f(JSON.parse(e.data)); });
     on('hello', d => { this.skew = d.now - this.clock(); this.mk = d.market; this.sink.market?.(d.market); this.reload(run); }); on('status', s => { this.note = s; this.sink.status({ ...s, mode: 'live' }); });
     on('trades', a => { if (this.wait) this.wait.push(a); else this.take(a); }); on('book', d => { if (d.full) return this.page({ t: d.t, full: true, bids: pairs(d.b), asks: pairs(d.a) }); for (const [t, b, a] of d.ev) this.page(b === null ? { t, gap: true } : { t, bids: pairs(b), asks: pairs(a) }); });
-    on('filled', d => { clearTimeout(this.reT); const ms = d.done ? 300 : Math.max(500, (this.fills = Math.min(20000, (this.fills || 500) * 2)) - (this.clock() - (this.loaded || 0))); this.reT = setTimeout(() => run === this.run && this.reload(run), ms); });
+    on('filled', d => { if (d.done) this.past = null; clearTimeout(this.reT); const ms = d.done ? 300 : Math.max(500, (this.fills = Math.min(20000, (this.fills || 500) * 2)) - (this.clock() - (this.loaded || 0))); this.reT = setTimeout(() => run === this.run && this.reload(run), ms); });
     es.onerror = () => { if (run === this.run) this.sink.status({ light: 'reconnecting', mode: 'live', note: 'The server window does not answer' }); };
   }
+  // On a quiet market the clock must go on without trades, or a candle would stay open until the next one. Only while the connection is good, and a little behind, so a trade that is on its way still comes in time.
+  quiet() { if (this.wait || !this.today || this.note?.trades !== 'live' || this.note.book !== 'live' || this.clock() - this.took < 1000) return; const t = this.now() - 700; if (t > (this.told || 0)) this.sink.time(this.told = t, false); }
   // The whole book comes only once, often before the stored trades are read. It waits for them, or the reset would throw it away.
   page(e) { if (this.pre) this.pre.push(e); else this.sink.book(e); }
   async reload(run) {
@@ -42,24 +45,24 @@ export class Feed {
     try {
       const today = dayName(dayOf(this.now())), list = await this.json('days/' + this.symbol), names = this.before(list, today, this.back), old = []; for (const n of names) old.push(this.past?.name === n ? this.past.f : await this.load(this.symbol, n)); if (names.length) this.past = { name: names.at(-1), f: old.at(-1) };
       const f = await this.load(this.symbol, today); if (run !== this.run) return; this.sink.reset({ symbol: this.symbol, mode: 'live', market: this.mk, days: [...names, today] });
-      for (const o of old) if (o) this.sink.trades(o, 0, o.n, true); this.today = f ? GrowDay.from(f) : null; if (f) this.sink.trades(this.today, 0, this.today.n, true); const w = this.wait, pre = this.pre || []; this.wait = this.pre = null; for (const a of w) this.take(a); for (const e of pre) this.sink.book(e); this.loaded = this.clock(); this.sink.time(this.now(), true);
+      for (const o of old) if (o) this.sink.trades(o, 0, o.n, true); this.today = f ? GrowDay.from(f) : null; if (f) this.sink.trades(this.today, 0, this.today.n, true); const w = this.wait, pre = this.pre || []; this.wait = this.pre = null; for (const a of w) this.take(a); for (const e of pre) this.sink.book(e); this.loaded = this.took = this.clock(); this.sink.time(this.told = this.now(), true);
     } catch (e) { if (run === this.run) { this.sink.status({ light: 'reconnecting', mode: 'live', note: e.message }); this.reT = setTimeout(() => run === this.run && this.reload(run), 3000); } } finally { this.busy = false; if (this.more && run === this.run) { this.more = false; this.reload(run); } }
   }
   take(a) {
-    let g = this.today, i0 = g?.n ?? 0;
+    this.took = this.clock(); let g = this.today, i0 = g?.n ?? 0; const early = g ? g.day : dayOf(this.now());
     for (let k = 0; k < a.length; k += 4) {
-      const id = a[k], t = a[k + 1]; if (g && id <= g.last) continue; const d = dayOf(t);
+      const id = a[k], t = a[k + 1]; if (g && id <= g.last) continue; const d = dayOf(t); if (d < early && !(g && t > g.day - 2000)) continue; // trades of the days before belong to their own files
       if (!g || d > g.day) { if (g && g.n > i0) this.sink.trades(g, i0, g.n, false); g = this.today = new GrowDay(d, id, this.mk.tick, this.mk.step); i0 = 0; }
       g.add(id, t, a[k + 2], a[k + 3]);
     }
-    if (g && g.n > i0) this.sink.trades(g, i0, g.n, false); this.sink.time(this.now(), false);
+    if (g && g.n > i0) this.sink.trades(g, i0, g.n, false); this.sink.time(this.told = Math.max(this.told || 0, this.now()), false);
   }
 
   // ---- replay
   async replay(symbol, day, t, back = 1) {
     this.close(); const run = this.run; this.mode = 'replay'; this.symbol = symbol; this.back = back; this.t = t ?? dayMs(day); this.sink.status({ light: 'loading', mode: 'replay' });
-    const list = this.list = await this.json('days/' + symbol), names = this.before(list, day, back), files = []; if (!list.some(d => d.day === day && d.trades?.sum)) throw new Error('This day is not stored');
-    for (const n of [...names, day]) files.push(await this.load(symbol, n)); if (run !== this.run) return; this.files = files; this.names = [...names, day]; this.mk = { symbol, tick: files.at(-1).tick, step: files.at(-1).step }; this.sink.market?.(this.mk);
+    const list = this.list = await this.json('days/' + symbol), kind = (await this.json('market/' + symbol).catch(() => null))?.kind, names = this.before(list, day, back), files = []; if (!list.some(d => d.day === day && d.trades?.sum)) throw new Error('This day is not stored');
+    for (const n of [...names, day]) files.push(await this.load(symbol, n)); if (run !== this.run) return; this.files = files; this.names = [...names, day]; this.mk = { symbol, tick: files.at(-1).tick, step: files.at(-1).step, kind: kindOf({ symbol, kind }) }; this.sink.market?.(this.mk);
     this.first = files[0].day; await this.jump(this.t); this.timer = setInterval(() => this.beat(), 25); this.sink.status({ light: 'replay', mode: 'replay' });
   }
   async jump(t) {

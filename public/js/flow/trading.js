@@ -5,6 +5,7 @@ import { C, alpha } from './colors.js';
 import { FONT, AXIS } from './chart.js';
 import { SETUPS, beep } from './zones.js';
 import { lastSession, label } from './calc/sessions.js';
+import { unit } from './calc/kinds.js';
 
 const TYPES = [['market', 'Market'], ['best', 'Best bid or ask'], ['limit', 'Limit'], ['stop', 'Stop'], ['stoplimit', 'Stop with limit']], R = v => v == null ? '' : `${v > 0 ? '+' : ''}${v.toFixed(2)}R`;
 export const tradeMethods = {
@@ -81,7 +82,7 @@ export class OrdersView {
   destroy() { this.flow.ordersView = null; }
   refresh(all) {
     const F = this.flow, a = F.acc, m = F.market; if (!a || !m) return put(this.box, h('p', { class: 'soon' }, 'Waiting for prices')); if (!all) { const e = this.box.querySelector('[data-open]'); if (e) { e.textContent = usd(a.open, true); e.className = pn(a.open); } return; } const q = l => +(l * m.step).toFixed(4), P = a.pos, row = (c, t, s, x) => h('div', { class: 'fzone', style: `--zc:${c}` }, h('div', {}, h('b', {}, t), h('span', { class: 'dim' }, s)), x);
-    put(this.box, P ? [row(P.side > 0 ? C.buy : C.sell, `${P.side > 0 ? 'Long' : 'Short'} ${q(P.lots)} at ${F.P(Math.round(P.avg))}`, `Stop ${P.stop == null ? 'none' : F.P(P.stop)}, worst case ${P.atStop == null ? '' : usd(P.atStop, true)}`, h('b', { 'data-open': 1, class: pn(a.open) }, usd(a.open, true))), P.targets.map(g => row(C.up, `Target ${F.P(g.price)}`, `${q(g.lots)} coins`, ibtn('close', 'Remove target', () => F.act('cancel', g.id), '', 14)))] : null, a.orders.map(o => row(C.zone, `${o.side > 0 ? 'Buy' : 'Sell'} ${{ limit: 'limit', stop: 'stop', stoplimit: 'stop limit' }[o.type]} ${F.P(o.price)}`, `${q(o.rest)} coins, stop ${o.stop == null ? 'none' : F.P(o.stop)}`, ibtn('close', 'Cancel order', () => F.act('cancel', o.id), '', 14))), !P && !a.orders.length ? h('p', { class: 'soon' }, 'No open orders and no position.') : null, h('dl', { class: 'fdl fpad' }, [['Balance', usd(a.balance)], ['Equity', usd(a.equity)], ['Closed trades', a.trades]].map(([x, y]) => h('div', {}, h('dt', {}, x), h('dd', {}, y)))));
+    put(this.box, P ? [row(P.side > 0 ? C.buy : C.sell, `${P.side > 0 ? 'Long' : 'Short'} ${q(P.lots)} at ${F.P(Math.round(P.avg))}`, `Stop ${P.stop == null ? 'none' : F.P(P.stop)}, worst case ${P.atStop == null ? '' : usd(P.atStop, true)}`, h('b', { 'data-open': 1, class: pn(a.open) }, usd(a.open, true))), P.targets.map(g => row(C.up, `Target ${F.P(g.price)}`, `${q(g.lots)} ${unit(F.about())}`, ibtn('close', 'Remove target', () => F.act('cancel', g.id), '', 14)))] : null, a.orders.map(o => row(C.zone, `${o.side > 0 ? 'Buy' : 'Sell'} ${{ limit: 'limit', stop: 'stop', stoplimit: 'stop limit' }[o.type]} ${F.P(o.price)}`, `${q(o.rest)} ${unit(F.about())}, stop ${o.stop == null ? 'none' : F.P(o.stop)}`, ibtn('close', 'Cancel order', () => F.act('cancel', o.id), '', 14))), !P && !a.orders.length ? h('p', { class: 'soon' }, 'No open orders and no position.') : null, h('dl', { class: 'fdl fpad' }, [['Balance', usd(a.balance)], ['Equity', usd(a.equity)], ['Closed trades', a.trades]].map(([x, y]) => h('div', {}, h('dt', {}, x), h('dd', {}, y)))));
   }
 }
 // Orders, position and the planned order as lines on the chart. They live on the top canvas, so moving them never repaints the candles.

@@ -64,7 +64,7 @@ function sendTools() {
 }
 function send() {
   dirty = false; const T = desk.tape; for (const [id, c] of desk.charts) { const p = c.packet(desk.t, all); p.id = id; p.gen = gen; const g = foot.get(id); if (g && p.n) p.cells = c.cells(p.first ? p.n - 1 : p.from, p.n, g); say('bars', p, buffers(p)); } all = false; sendTools(); sendAccount(); sendHeat(); sendBook(); sendAssist();
-  say('now', { t: desk.t, n: T.n, price: T.n ? T.price(T.n - 1) : null, gaps: desk.gaps.slice(-50) }); extras();
+  say('now', { sym: desk.info.symbol, t: desk.t, n: T.n, price: T.n ? T.price(T.n - 1) : null, gaps: desk.gaps.slice(-50) }); extras();
 }
 setInterval(() => { if (dirty) send(); }, 30);
 const DO = {
@@ -83,7 +83,7 @@ const DO = {
   account: d => { broker = new Broker(d.cfg, d.state); freshRun = !!d.fresh; dirty = true; }, acfg: d => { if (broker) { Object.assign(broker.cfg, d.cfg); if (d.balance != null) { broker.s.balance = d.balance; broker.snap(); } broker.changed = true; } dirty = true; },
   trade: d => { if (!broker) return { error: 'No market is open' }; if (!desk.tape.n) return { error: 'No price yet' }; broker.book = desk.hasBook ? desk.book : null; const r = broker[d.do](...(d.args || [])); sendAccount(true); return r; },
   heat: d => { heatSet = d.set; startHeat(); dirty = true; }, dom: d => { dom = d.set; domAt = 0; dirty = true; }, tape: d => { tape = d.set; tapeI = -1; dirty = true; },
-  tools: d => { toolSet = { ...structuredClone(DEF), ...d.set }; slowAt = 0; bigGen = -1; dirty = true; }, ivbstats: d => ivbStats([...desk.profiles.dig.values()], desk.t, d.set),
+  tools: d => { toolSet = { ...structuredClone(DEF), ...d.set }; slowAt = 0; bigGen = -1; dirty = true; }, ivbstats: d => ivbStats([...desk.profiles.dig.values()], desk.t, { ...d.set, market: desk.market }),
   setups: d => { const k = JSON.stringify(d.cfg.set); const same = assistCfg && assistCfg.key === k; assistCfg = { ...d.cfg, key: k }; if (assist && same) { assist.own = d.cfg.bias; assist.allZones = d.cfg.zones; assistAt = 0; } else if (assistOk) makeAssist(); dirty = true; },
   sums() { const f = { n: desk.tape.n, buy: 0, sell: 0, t: desk.t }; for (const [q, a, b] of desk.tape.segs(0)) for (let k = a * 4; k < b * 4; k += 4) if (q.rows[k + 1] >= 0x80000000) f.sell += q.rows[k + 3]; else f.buy += q.rows[k + 3]; return f; },
 };

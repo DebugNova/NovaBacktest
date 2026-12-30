@@ -6,14 +6,17 @@ import { BigTrades, ivb, bubbleResult } from './lines.js';
 import { TMASK, SELL } from './format.js';
 import { Profiles, hintOf } from './profiles.js';
 import { profileOf, valueArea, deltaZone, autoGroup, NICE } from './profile.js';
-import { Framing, Effort } from './tools.js';
+import { Framing, Effort, lastBusy } from './tools.js';
 import { sessionAt, nyTime, weekend, label } from './sessions.js';
+import { crypto, kindOf, offDay } from './kinds.js';
 import { QS } from './digest.js';
 import { Heat } from './heat.js';
 import { MODULES, CODES, fullSet } from './setups/index.js';
 import { price, short } from '../fmt.js';
 
 const DAY = 864e5, MIN = 60000, near = x => NICE.reduce((a, b) => Math.abs(b - x) < Math.abs(a - x) ? b : a);
+// How far a cash session usually goes, as a share of the price. Only used until a day is stored.
+const USUAL = { crypto: 0.015, stock: 0.01, commodity: 0.012, forex: 0.005, other: 0.02 };
 // Follows the book without making pictures of it.
 class Watch extends Heat { column(t) { const [bb, ba] = this.book.best(); if (!isFinite(bb) || !isFinite(ba)) return; if (Math.abs(Math.floor((bb + ba) / 2 / this.g) - this.ref) > 9000) this.load({ bids: [...this.book.bids], asks: [...this.book.asks] }); for (const m of this.watch.look(t, this.book)) this.marks.push(m); } }
 export class Assistant {
@@ -44,19 +47,19 @@ export class Assistant {
   // A new day begins at 18:00 New York. Everything about the days before is fixed here.
   begin(S) {
     for (const k of this.tracks) this.end(k, 'Day over'); this.tracks = []; const s = this.sess = sessionAt('futures', S), set = this.set, noon = s.to - 6 * 36e5; this.day = label(s); this.dayFrom = s.from; this.part = this.tape.n ? S - s.from > MIN : S > s.from; this.g = autoGroup(this.last ?? 1); this.pad = Math.max(1, Math.round(this.g * set.pad)); this.legs = []; this.z = null; this.ranges = new Map(); this.lost = { F06: 0 }; this.ivb = null; this.reg = null;
-    const off = weekend(s.day) && !set.weekends; this.weekend = off; this.hours = off ? [Infinity, -Infinity] : [nyTime(noon, set.from), nyTime(noon, set.to)]; this.flat = nyTime(noon, set.flat); this.orFrom = nyTime(noon, set.ivb.hour); this.orTo = this.orFrom + set.ivb.minutes * MIN; this.i0 = this.tape.find(s.from); this.at1 = Math.max(0, this.m1.find(s.from)); while (this.at1 < this.m1.n && this.m1.slot(this.at1) < s.from) this.at1++; this.closed = this.m1.closed(S); this.closed5 = this.m5.closed(S); this.zi = this.at1;
-    this.profiles.reset(); let days = []; try { days = this.profiles.days({ session: 'cash', n: 12 }, { group: this.g, share: set.share }).filter(d => !d.live); } catch { /* no days before */ } const R = days.length ? days.reduce((a, d) => a + d.high - d.low, 0) / days.length : this.last ? this.last * 0.015 : 1, h = hintOf(days); this.ctx = { last: days.at(-1) || null, n: days.length, R, hint: h?.bias || null }; this.filter(S);
+    const off = offDay(s.day, this.mk, set.weekends); this.weekend = off; this.offWhy = !weekend(s.day) ? 'Holiday. The real market is closed today' : crypto(this.mk) ? 'Weekend. The setups follow the New York session. You can switch that in the settings' : 'Weekend. The real market is closed, so the setups wait'; this.hours = off ? [Infinity, -Infinity] : [nyTime(noon, set.from), nyTime(noon, set.to)]; this.flat = nyTime(noon, set.flat); this.orFrom = nyTime(noon, set.ivb.hour); this.orTo = this.orFrom + set.ivb.minutes * MIN; this.i0 = this.tape.find(s.from); this.at1 = Math.max(0, this.m1.find(s.from)); while (this.at1 < this.m1.n && this.m1.slot(this.at1) < s.from) this.at1++; this.closed = this.m1.closed(S); this.closed5 = this.m5.closed(S); this.zi = this.at1;
+    this.profiles.reset(); let days = []; try { days = this.profiles.days({ session: 'cash', n: 12 }, { group: this.g, share: set.share }).filter(d => !d.live); } catch { /* no days before */ } const R = days.length ? days.reduce((a, d) => a + d.high - d.low, 0) / days.length : this.last ? this.last * USUAL[kindOf(this.mk)] : 1, h = hintOf(days); this.ctx = { last: days.at(-1) || null, n: days.length, R, hint: h?.bias || null }; this.filter(S);
     if (this.bigs.length) this.bigs = this.bigs.filter(b => b.t > S - 36e5); this.machines = CODES.filter(c => set.on[c] && (!this.only || this.only.includes(c))).flatMap(c => [1, -1].map(q => new MODULES[c](this, q))); this.news = true;
   }
   get bias() { return this.own[this.day] || this.ctx?.hint || 'undecided'; }
   get zones() { return this.allZones; }
   // Smallest big trade: a share of the last stored day before, else of this day so far. Never of later trades.
   filter(S) {
-    const day = Math.floor(S / DAY) * DAY; let d = null; for (const x of this.profiles.dig.values()) if (x && x.day < day && (!d || x.day > d.day)) d = x; if (d) { let i = QS.findIndex(q => q >= this.set.pct); if (i < 0) i = QS.length - 1; this.big.keep = this.min0 = Math.max(1, d.q[i]); this.big.sizes = null; } else { const a = this.big.sizes ??= []; this.big.keep = this.min0 = a.length < 500 ? Infinity : Math.max(1, Float64Array.from(a).sort()[Math.min(a.length - 1, Math.floor(this.set.pct * a.length))]); } if (this.hw) this.hw.watch.set.big = isFinite(this.min0) ? this.min0 : 0;
+    const day = Math.floor(S / DAY) * DAY, d = lastBusy(this.profiles.dig.values(), day, this.mk); if (d) { let i = QS.findIndex(q => q >= this.set.pct); if (i < 0) i = QS.length - 1; this.big.keep = this.min0 = Math.max(1, d.q[i]); this.big.sizes = null; } else { const a = this.big.sizes ??= []; this.big.keep = this.min0 = a.length < 500 ? Infinity : Math.max(1, Float64Array.from(a).sort()[Math.min(a.length - 1, Math.floor(this.set.pct * a.length))]); } if (this.hw) this.hw.watch.set.big = isFinite(this.min0) ? this.min0 : 0;
   }
   // Opening range and its break by a finished candle.
   opening(S) {
-    const set = this.set.ivb; this.ivbNote = this.weekend ? 'Weekend. The setups follow the New York session' : S < this.orFrom ? 'The opening range starts at 9:30 New York' : S < this.orTo ? 'The opening range is still forming' : 'No opening range in the stored trades'; if (S < this.orTo || this.weekend) return;
+    const set = this.set.ivb; this.ivbNote = this.weekend ? this.offWhy : S < this.orFrom ? 'The opening range starts at 9:30 New York' : S < this.orTo ? 'The opening range is still forming' : 'No opening range in the stored trades'; if (S < this.orTo || this.weekend) return;
     if (!this.ivb && S === this.orTo || !this.ivb && this.ivbTry !== this.day) { this.ivbTry = this.day; const v = this.tape.n && this.tape.time(0) <= this.orFrom + MIN ? ivb(this.tape, this.orFrom + 1000, S, { ...set, group: 'auto', share: this.set.share }) : null; if (v) { v.brk = null; this.ivb = v; } } const v = this.ivb, c = v && !v.brk && this.bar(set.tf); if (c && c.t >= v.to) { if (c.c > v.high) v.brk = { side: 1, t: S }; else if (c.c < v.low) v.brk = { side: -1, t: S }; }
   }
 
@@ -79,7 +82,7 @@ export class Assistant {
   grow(r) { r.B.update(this.tape); const c = r.B.closed(this.t); if (c > r.F.at) { r.F.update(c); r.E.update(c); } }
   // High minus low between two moments, from candles or from the short form of older days.
   span(a, b) { const first = this.profiles.tapeFrom(); let h = -Infinity, l = Infinity; if (a < first) for (const d of this.profiles.dig.values()) if (d && d.day < first && d.day + DAY > a && d.day < b) for (let i = Math.max(0, Math.ceil((a - d.day) / MIN)); i < Math.min(1440, (b - d.day) / MIN); i++) { const k = i * 6; if (d.min[k]) { h = Math.max(h, d.min[k + 1]); l = Math.min(l, d.min[k + 2]); } } const M = this.m1; if (b > first) for (let i = Math.max(0, M.find(a)); i < M.n && M.slot(i) < b; i++) if (M.slot(i) >= a) { h = Math.max(h, M.h[i]); l = Math.min(l, M.l[i]); } return h > l ? h - l : 0; }
-  usualSpan(from, len) { const out = [], old = this.profiles.oldest(); for (let k = 1; k <= 10; k++) { const v = from - k * DAY >= old ? this.span(from - k * DAY, from - k * DAY + len) : 0; if (v) out.push(v); } return out.length >= 2 ? out.reduce((a, b) => a + b, 0) / out.length : null; }
+  usualSpan(from, len) { const out = [], old = this.profiles.oldest(); for (let k = 1; k <= 10; k++) { if (this.profiles.closed(Math.floor(from / DAY) - k)) continue; const v = from - k * DAY >= old ? this.span(from - k * DAY, from - k * DAY + len) : 0; if (v) out.push(v); } return out.length >= 2 ? out.reduce((a, b) => a + b, 0) / out.length : null; }
   pocOf(a, b) { const T = this.tape, r = profileOf(T, T.find(a), T.find(b)).rows(this.g); return valueArea(r, this.set.share)?.poc ?? NaN; }
   // High, mid or low: the last hour against the same hour of the days before.
   regime() { const m = Math.floor(this.t / MIN) * MIN; if (this.reg?.m !== m) { const u = this.usualSpan(m - 36e5, 36e5), k = u ? this.span(m - 36e5, m) / u : null; this.reg = { m, w: k === null ? '' : k >= 1.4 ? 'High' : k <= 0.7 ? 'Low' : 'Mid' }; } return this.reg.w; }
@@ -99,5 +102,5 @@ export class Assistant {
   close(k, p, why) { k.r = k.sum + (p === null ? 0 : k.left * (p - k.sig.entry) * k.sig.side / k.sig.risk); k.why = why; k.t = this.t; k.m.over(why, k.r); }
   end(k, why) { if (k.r === null) this.close(k, this.last, why || 'Session over'); for (const v of [k.plain, k.flip]) if (!v.done) { v.done = true; v.why = why || 'Session over'; v.r += v.left * (this.last - k.sig.entry) * v.side / k.sig.risk; v.t = this.t; } k.out = true; const f = v => +v.toFixed(3); this.events.push({ kind: 'after', code: k.sig.code, side: k.sig.side, t: this.t, id: k.sig.id, after: { ...k.after, r: f(k.r), why: k.why, t: k.t, plain: f(k.plain.r), plainWhy: k.plain.why, plainT: k.plain.t, flip: f(k.flip.r), best: f(k.hi), worst: f(k.lo) } }); }
   take() { const e = this.events; this.events = []; return e; }
-  view() { return { t: this.t, day: this.day, bias: this.bias, hint: this.ctx?.hint || null, own: this.own[this.day] || null, open: !!this.open, weekend: !!this.weekend, part: !!this.part, days: this.ctx?.n || 0, book: !!this.hw?.on, big: isFinite(this.min0) ? this.min0 : null, list: this.machines.map(m => m.view()) }; }
+  view() { return { t: this.t, day: this.day, bias: this.bias, hint: this.ctx?.hint || null, own: this.own[this.day] || null, open: !!this.open, weekend: !!this.weekend, offWhy: this.weekend ? this.offWhy : '', part: !!this.part, days: this.ctx?.n || 0, book: !!this.hw?.on, big: isFinite(this.min0) ? this.min0 : null, list: this.machines.map(m => m.view()) }; }
 }

@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { DIR, OFFLINE } from './config.js';
-import { market, markets } from './markets.js';
+import { market, listed } from './markets.js';
 import { Collector } from './collector.js';
 import { Downloads } from './history.js';
 import { dayInfo, folder, tradeFile, writeSafe } from './tradelog.js';
@@ -22,7 +22,7 @@ export function flowApi({ user, saveAtomic, loadJson, readBody }) {
   const dir = path.join(user, 'flow'), settings = path.join(dir, 'settings.json'), recFile = path.join(DIR, 'recorder.json'), live = new Map(), downloads = new Downloads(); let lowDisk = false; downloads.ondone = (s, d) => makeDigest(s, d, path.join(folder(s, 'digest'), d + '.bin')).catch(() => {});
   let rec = { v: 1, markets: ['BTCUSDT', 'ETHUSDT'], record: [], bookDays: 0 }; try { rec = { ...rec, ...JSON.parse(fs.readFileSync(recFile, 'utf8')) }; } catch { /* first start */ }
   const saveRec = () => writeSafe(recFile, JSON.stringify(rec));
-  const collector = async symbol => { let c = live.get(symbol); if (!c) { const mk = await market(symbol); c = live.get(symbol); if (!c) { c = new Collector(mk, { record: () => !lowDisk && rec.record.includes(symbol) }); live.set(symbol, c); c.start(); c.once('trade', () => setTimeout(() => c.fillToday(), 1500)); c.on('day', () => c.fillToday()); } } return c; };
+  const collector = async symbol => { let c = live.get(symbol); if (!c) { const mk = await market(symbol); c = live.get(symbol); if (!c) { c = new Collector(mk, { record: () => !lowDisk && rec.record.includes(symbol) }); live.set(symbol, c); c.once('ready', () => setTimeout(() => c.fillToday(), 1500)); c.start(); c.on('day', () => c.fillToday()); } } return c; };
   const names = (symbol, kind) => { const d = folder(symbol, kind); return fs.existsSync(d) ? fs.readdirSync(d).filter(x => /^\d{4}-\d\d-\d\d\.bin$/.test(x)).map(x => x.slice(0, 10)) : []; };
   const days = symbol => [...new Set([...names(symbol, 'trades'), ...names(symbol, 'book')])].sort().reverse().map(day => { let info = null; try { live.get(symbol)?.log.flush(); if (fs.existsSync(tradeFile(symbol, day))) info = dayInfo(symbol, day); } catch (e) { info = { broken: e.message }; } return { day, trades: info, book: bookInfo(symbol, day) }; });
   // Old book recordings are removed only when the owner has set a limit.
@@ -72,7 +72,8 @@ export function flowApi({ user, saveAtomic, loadJson, readBody }) {
       if (req.method === 'PUT') { const m = /^data:image\/jpeg;base64,([A-Za-z0-9+/=]+)$/.exec(await readBody(req)); if (!m) return send(res, 400, { error: 'Not a picture' }); fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, Buffer.from(m[1], 'base64')); return send(res, 200, { ok: true }); }
       if (!fs.existsSync(file)) return send(res, 404, { error: 'No picture' }); res.writeHead(200, { 'content-type': 'image/jpeg', 'cache-control': 'no-store' }); return fs.createReadStream(file).pipe(res);
     }
-    if (name === 'markets') { let list = {}, note = null; try { list = await markets(); } catch (e) { note = e.message; } return send(res, 200, { list: Object.values(list), chosen: rec.markets, note }); }
+    if (name === 'markets') { let list = [], note = null; try { list = await listed(); } catch (e) { note = e.message; } return send(res, 200, { list, chosen: rec.markets, note }); }
+    if (name === 'market') { try { return send(res, 200, await market(a)); } catch (e) { return send(res, 404, { error: e.message }); } }
     if (name === 'recorder') {
       if (req.method === 'PUT') {
         const v = await body(); if (Array.isArray(v.markets)) { for (const m of v.markets) await market(m); rec.markets = v.markets; } if (Array.isArray(v.record)) { rec.off = rec.markets.filter(m => !v.record.includes(m)); rec.record = v.record.filter(m => rec.markets.includes(m)); } if (Number.isInteger(v.bookDays) && v.bookDays >= 0) rec.bookDays = v.bookDays; saveRec(); tidy();

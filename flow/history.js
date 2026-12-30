@@ -8,7 +8,7 @@ import { pipeline } from 'node:stream/promises';
 import { DIR, FILES, OFFLINE } from './config.js';
 import { market } from './markets.js';
 import { tradeFile, writeSafe, writeMeta, dayInfo, readMeta } from './tradelog.js';
-import { head, SELL, DAY } from '../public/js/flow/calc/format.js';
+import { head, dayName, SELL, DAY } from '../public/js/flow/calc/format.js';
 
 // Reads the text of the file number by number. Columns: id, price, quantity, first, last, time, buyer is maker. Older files have no heading.
 export class CsvTrades {
@@ -22,7 +22,7 @@ export class CsvTrades {
   }
   end() { this.f[this.col] = this.dec > 0 ? this.v / 10 ** this.dec : this.v; this.v = 0; this.dec = -1; }
   row() {
-    const f = this.f, id = f[0], t = f[5] > 1e14 ? Math.floor(f[5] / 1000) : f[5], x = f[1] * this.kp, p = Math.round(x), q = Math.round(f[2] * this.kq); this.base ??= id; if (Math.abs(x - p) > 0.01) this.odd++; if (this.last >= 0 && id !== this.last + 1) this.jumps++; if (t < this.lt) this.back++; this.lt = t;
+    const f = this.f, id = f[0], t = f[5] > 1e14 ? Math.floor(f[5] / 1000) : f[5], x = f[1] * this.kp, q = Math.round(f[2] * this.kq); let p = Math.round(x); this.base ??= id; if (Math.abs(x - p) > 0.01) { this.odd++; p = this.maker ? Math.floor(x) : Math.ceil(x); } if (this.last >= 0 && id !== this.last + 1) this.jumps++; if (t < this.lt) this.back++; this.lt = t;
     if (id <= this.last || t < this.day || t >= this.day + DAY) { this.jumps++; return; } this.last = id;
     if (this.n * 4 === this.rows.length) { const r = new Uint32Array(this.rows.length * 2); r.set(this.rows); this.rows = r; }
     const k = this.n++ * 4, R = this.rows; R[k] = id - this.base; R[k + 1] = (this.maker ? SELL : 0) + (t - this.day); R[k + 2] = p; R[k + 3] = q;
@@ -56,7 +56,7 @@ export class Downloads {
     const file = `${j.symbol}-aggTrades-${j.day}.zip`, url = `${FILES}${j.symbol}/${file}`, tmp = path.join(DIR, 'download', file); this.stop = new AbortController(); const { signal } = this.stop;
     try {
       if (OFFLINE) throw new Error('No connection in this mode'); const mk = await market(j.symbol); fs.mkdirSync(path.dirname(tmp), { recursive: true }); j.state = 'loading'; let have = fs.existsSync(tmp) ? fs.statSync(tmp).size : 0;
-      const sum = await fetch(url + '.CHECKSUM', { signal }); if (sum.status === 404) { j.state = 'missing'; j.note = 'Not published yet'; return; } if (!sum.ok) throw new Error(`The file server answered ${sum.status}`); const want = (await sum.text()).trim().split(/\s+/)[0].toLowerCase();
+      const sum = await fetch(url + '.CHECKSUM', { signal }); if (sum.status === 404) { j.state = 'missing'; j.note = j.day >= dayName(Date.now() - 2 * DAY) ? 'Not published yet' : 'The exchange has no file for this day'; return; } if (!sum.ok) throw new Error(`The file server answered ${sum.status}`); const want = (await sum.text()).trim().split(/\s+/)[0].toLowerCase();
       const r = await fetch(url, { signal, headers: have ? { range: `bytes=${have}-` } : {} }); if (r.status === 200) have = 0; else if (r.status !== 206 && r.status !== 416) throw new Error(`The file server answered ${r.status}`);
       if (r.status !== 416) { j.got = have; j.size = have + +r.headers.get('content-length'); const out = fs.createWriteStream(tmp, { flags: have ? 'a' : 'w' }); await pipeline(r.body, new Transform({ transform(c, _, cb) { j.got += c.length; cb(null, c); } }), out, { signal }); }
       j.state = 'checking'; const h = crypto.createHash('sha256'); await pipeline(fs.createReadStream(tmp), h); if (h.digest('hex') !== want) { fs.unlinkSync(tmp); if (j.again) throw new Error('The file is damaged'); j.again = true; j.state = 'waiting'; j.got = 0; return; }

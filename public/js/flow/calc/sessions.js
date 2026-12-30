@@ -13,6 +13,8 @@ export function sessionAt(kind, t, all = true) {
 }
 // The last session that has started at or before t, also when it is over.
 export function lastSession(kind, t, all = true) { const s = sessionAt(kind, t, all); if (s) return s; for (let k = 0; k < 8; k++) { const d = nyDay(t) - k, a = ny(d, 9.5); if (a <= t && (all || !weekend(d))) return { from: a, to: ny(d, 16), day: d }; } return null; }
+// The same, but days on which the real market is closed are left out. closed(day) says which.
+export function openSession(kind, t, closed) { let s = lastSession(kind, t); for (let k = 0; s && closed(s.day) && k < 12; k++) s = lastSession(kind, s.from - 1); return s; }
 // The trading week from Sunday 18:00 New York. Weekend trades of crypto belong to the week before.
 export function weekAt(t) { const d = sessionAt('futures', t).day, m = d - (mod(d + 4, 7) + 6) % 7; return { from: ny(m - 1, 18), to: ny(m + 6, 18) }; }
 export const label = s => new Date(s.day * 864e5).toISOString().slice(0, 10);

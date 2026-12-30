@@ -103,3 +103,17 @@ Open:
 ## Test data
 
 Set `PORT`, `BT_USERDATA` and `BT_FLOWDATA` to throwaway folders. `BT_FLOW_ONLINE=1` allows the real exchange. Past days are free: `POST /api/flow/downloads` with `{ "do": "add", "symbol": "BTCUSDT", "days": [...] }`. The order book cannot be downloaded, only recorded live. Browser tests need Chrome and use a pretend exchange.
+
+## Funds, gold and currencies from Binance: built (30 December 2026)
+
+The owner asked for the free Binance markets: Nasdaq (QQQUSDT), S&P 500 (SPYUSDT), gold, silver, oil, EURUSDUSDC, GBPUSDUSDC, USDJPYUSDC. How it works: `docs/ORDERFLOW.md`. Paid feeds with real CME futures stay phase 12 and need the owner's word.
+
+Tested on an invented exchange only (`test/flow/markets.test.js`: list, live, quiet hours, a dead line, a finer price step, past days, backtest). The view was also clicked through on a stand-in page without layout or graphics card.
+
+Open, needs the owner's computer:
+
+- [ ] `node tools/flow/check-markets.mjs`. Nobody has seen the real live feed of these markets in this app yet. That they use the same addresses as Bitcoin comes from other programs, not from an own test. Contract type and settlement coin of the three currencies come from announcements.
+- [ ] Are there files of past days for QQQUSDT and the currencies? For XAUUSDT and SPYUSDT others use them. If not, replay works only on days recorded here.
+- [ ] A look at all of it in real Chrome.
+- [ ] The start values of the setups were chosen with Bitcoin in mind. Nothing is known about how they do on these markets. Volume is small, so big trades and walls mean less than on the CME.
+- [ ] Fees: the paper account counts 0.05% and 0.02%. Binance asked 0.04% and 0% for these markets on 4 November 2026, as an offer that can end.

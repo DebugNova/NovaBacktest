@@ -55,11 +55,12 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 test('collector: missed trades are loaded by ID, a cut connection recovers, the book follows', async () => {
   let clock = D + 1e6; const asked = [], raw = i => ({ a: i, p: '50000.0', q: '0.002', T: D + i * 10, m: i % 2 === 0 });
   const ask = async p => { asked.push(p); if (p.startsWith('time')) return { serverTime: clock }; if (p.startsWith('depth')) return { lastUpdateId: 100, bids: [['49999.9', '1.000']], asks: [['50000.1', '2.000']] }; const id = +/fromId=(\d+)/.exec(p)?.[1]; return Array.from({ length: 1000 }, (_, k) => raw(id + k)); };
-  process.env.X = ''; const c = new Collector({ ...mk, symbol: 'LIVEUSDT' }, { Socket: Sock, ask, now: () => clock }); c.running = true; const got = []; c.on('trade', t => got.push(t.id)); c.connect('trades'); c.connect('book'); await sleep(5); const [tr, bk] = Sock.all;
+  process.env.X = ''; const c = new Collector({ ...mk, symbol: 'LIVEUSDT' }, { Socket: Sock, ask, now: () => clock, settle: 20 }); c.running = true; const got = []; c.on('trade', t => got.push(t.id)); c.connect('trades'); c.connect('book'); await sleep(5); const [tr, bk] = Sock.all;
   assert.match(tr.url, /market\/ws\/liveusdt@aggTrade$/); assert.match(bk.url, /public\/ws\/liveusdt@depth@100ms$/); tr.say(raw(1000)); tr.say(raw(1001)); tr.say(raw(2500)); tr.say(raw(2501)); await sleep(10);
   assert.equal(got.length, 1502); assert.ok(got.every((x, i) => x === 1000 + i)); assert.equal(c.log.buf[0].side, -1);
   bk.say({ e: 'depthUpdate', U: 95, u: 101, pu: 94, T: clock, b: [['49999.9', '0']], a: [] }); await sleep(120); assert.equal(c.state.book, 'live'); assert.deepEqual([...c.sync.book.bids], []); bk.say({ e: 'depthUpdate', U: 102, u: 103, pu: 101, T: clock, b: [['49999.8', '3']], a: [] }); assert.deepEqual(c.sync.book.best(), [499998, 500001]);
   tr.onclose(); assert.equal(c.status().light, 'reconnecting'); await sleep(450); const t2 = Sock.all.at(-1); assert.notEqual(t2, tr); t2.say(raw(2510)); await sleep(10); assert.equal(got.at(-1), 2510); assert.ok(got.every((x, i) => x === 1000 + i)); assert.equal(c.state.trades, 'live');
-  clock += 7000; c.watch(); assert.equal(c.state.book, 'reconnecting'); c.stop();
+  clock += 7000; c.watch(); assert.equal(c.state.book, 'live'); await sleep(60); assert.equal(c.state.book, 'reconnecting'); // silent, and the exchange has other prices by now
+  c.stop();
   const f = TL.readDay('LIVEUSDT', '2026-12-28'); assert.equal(f.n, got.length); assert.equal(F.gaps(f).length, 0);
 });

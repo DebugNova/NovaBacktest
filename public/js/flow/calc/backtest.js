@@ -3,7 +3,8 @@
 import { Assistant } from './assist.js';
 import { Broker } from './broker.js';
 import { Book } from './book.js';
-import { sessionAt, weekend } from './sessions.js';
+import { sessionAt } from './sessions.js';
+import { offDay } from './kinds.js';
 import { TMASK, DAY, dayName, dayMs, find } from './format.js';
 export const COST = { taker: 0.0005, maker: 0.0002, funding: 0.0001, slip: 5 }, FREE = { taker: 0, maker: 0, funding: 0, slip: 0 }, QUARTER = 9e5;
 
@@ -26,7 +27,7 @@ class Stream {
 // market: { symbol, tick, step }. day: 'YYYY-MM-DD'. before: file of the day before, or null. file: this day. digs: short forms of stored days, only older ones are used.
 // book(from, to): what the recorder wrote in this stretch, or nothing. Returns every signal of the day with what became of it.
 export async function runDay({ market, day, before = null, file, digs = new Map(), set, only = null, bias = {}, zones = [], cost = COST, money = 25, balance = 10000, book = null }) {
-  const D = dayMs(day), s = sessionAt('futures', D + DAY / 2), out = { day, trades: [], ready: 0, failed: 0, part: !before?.n, bias: null, book: false }; if (weekend(s.day) && !set?.weekends || !file?.n) return { ...out, skipped: true };
+  const D = dayMs(day), s = sessionAt('futures', D + DAY / 2), out = { day, trades: [], ready: 0, failed: 0, part: !before?.n, bias: null, book: false }; if (offDay(s.day, market, set?.weekends) || !file?.n) return { ...out, skipped: true };
   const older = new Map([...digs].filter(([k]) => k < D && k >= D - 34 * DAY)), A = new Assistant({ market, set, digs: older, bias, zones, only }), files = before?.n ? [before, file] : [file], S = new Stream(files), done = new Map(); let live = [];
   for (const f of files) A.trades(f, 0, f.n); A.time(s.from + 1000); if (!A.t || !isFinite(A.hours[0])) return { ...out, skipped: true };
   const first = Math.max(A.t, A.hours[0] - 1000 - (book ? QUARTER : 0)), stop = Math.min(A.flat + 1000, Math.floor((file.day + (file.rows[(file.n - 1) * 4 + 1] & TMASK)) / 1000) * 1000); if (first > A.t) A.time(first); out.bias = A.bias; let B = null, Q = [], q = 0, heard = -1, next = first;
@@ -51,4 +52,4 @@ export function account(trades, { limit = 0, against = false } = {}) { let until
 // ---- which days may be used
 // The newest 20% of the days stay locked. Days that were tested before can never be locked again, so newer ones take their place.
 export function splitDays(days, seenTo = null, share = 0.2) { const D = [...days].sort(), n = Math.max(1, Math.round(D.length * share)), fresh = D.filter(d => !seenTo || d > seenTo), lock = D.length < 5 ? [] : fresh.slice(-Math.min(n, fresh.length)); return { open: D.filter(d => !lock.includes(d)), locked: lock }; }
-export const tradingDays = (list, { weekends = false, today = dayName(Date.now()) } = {}) => list.filter(d => d.trades?.sum && d.day < today && (weekends || !weekend(dayMs(d.day) / DAY))).map(d => d.day).sort();
+export const tradingDays = (list, { weekends = false, market = null, today = dayName(Date.now()) } = {}) => list.filter(d => d.trades?.sum && d.day < today && !offDay(dayMs(d.day) / DAY, market, weekends)).map(d => d.day).sort();
